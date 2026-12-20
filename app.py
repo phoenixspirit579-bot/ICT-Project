@@ -1,19 +1,31 @@
 import base64
+import io
 import json
 import urllib.parse
+from groq import Groq, RateLimitError
+from PIL import Image
 import streamlit as st
-from groq import Groq
 from config.prompts import (
     LAPTOP_SYSTEM_PROMPT,
     RECOGNITION_SYSTEM_PROMPT,
     SURVIVAL_SCENARIOS,
     SURVIVAL_SYSTEM_PROMPT,
 )
-from ml_engine import infer_user_profile, load_history, record_search, similar_past_searches
+from ml_engine import (
+    infer_user_profile,
+    parse_history_json,
+    record_search,
+    similar_past_searches,
+)
 
 st.set_page_config(page_title="NEXUS // AI Suite", layout="wide")
 
-# --- Embedded SVG Themes (lightweight, high-contrast, never break offline) ---
+if "user_history" not in st.session_state:
+    st.session_state.user_history = []
+
+MAX_UPLOAD_MB = 8
+MAX_B64_CHARS = 1_200_000
+
 SVG_LAPTOP = urllib.parse.quote(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" opacity="0.16">'
     '<g stroke="#38bdf8" stroke-width="1.5" fill="none">'
@@ -21,7 +33,7 @@ SVG_LAPTOP = urllib.parse.quote(
     '<rect x="520" y="38" width="180" height="112" rx="8" stroke-width="3"/>'
     '<path d="M495 162 L725 162 L705 150 L515 150 Z" fill="#38bdf8" fill-opacity="0.2"/>'
     '<circle cx="610" cy="94" r="24" stroke-dasharray="6 4"/>'
-    '</g></svg>'
+    "</g></svg>"
 )
 
 SVG_MOUNTAINS = urllib.parse.quote(
@@ -31,7 +43,7 @@ SVG_MOUNTAINS = urllib.parse.quote(
     '<polygon points="430,220 610,70 790,220" fill="#f59e0b" fill-opacity="0.26"/>'
     '<polygon points="580,220 710,110 800,220" fill="#d97706" fill-opacity="0.3"/>'
     '<polyline points="325,75 360,40 395,75 375,68 360,82 345,68 325,75" fill="#fef3c7" fill-opacity="0.5"/>'
-    '</svg>'
+    "</svg>"
 )
 
 SVG_OSINT = urllib.parse.quote(
@@ -43,7 +55,7 @@ SVG_OSINT = urllib.parse.quote(
     '<line x1="540" y1="110" x2="740" y2="110"/>'
     '<line x1="640" y1="15" x2="640" y2="205"/>'
     '<rect x="40" y="30" width="120" height="36" rx="4" stroke-dasharray="4 4"/>'
-    '</g></svg>'
+    "</g></svg>"
 )
 
 MODULES = {
@@ -89,7 +101,6 @@ MODULES = {
     },
 }
 
-# Reliable visual showcase cards (curated Unsplash high-res photos)
 LAPTOP_VISUALS = [
     ("Ultrabook / Coding", "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&q=80"),
     ("Workstation / VMs", "https://images.unsplash.com/photo-1593642632823-8f785ba67e45?w=600&q=80"),
@@ -97,9 +108,21 @@ LAPTOP_VISUALS = [
 ]
 
 SURVIVAL_VISUALS = [
-    ("Multi-tool & Fire", "https://images.unsplash.com/photo-1504280390367-361c6d9f38f4?w=600&q=80", "survival multitool fire starter"),
-    ("Water Filter & Pack", "https://images.unsplash.com/photo-1551632811-561732d1e306?w=600&q=80", "portable water filter hiking"),
-    ("Solar Power & Headlamp", "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=600&q=80", "solar power bank camping headlamp"),
+    (
+        "Multi-tool & Fire",
+        "https://images.unsplash.com/photo-1504280390367-361c6d9f38f4?w=600&q=80",
+        "survival multitool fire starter",
+    ),
+    (
+        "Water Filter & Pack",
+        "https://images.unsplash.com/photo-1551632811-561732d1e306?w=600&q=80",
+        "portable water filter hiking",
+    ),
+    (
+        "Solar Power & Headlamp",
+        "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=600&q=80",
+        "solar power bank camping headlamp",
+    ),
 ]
 
 OSINT_REF_VISUALS = [
@@ -202,6 +225,31 @@ def apply_theme(t: dict) -> None:
     )
 
 
+def encode_image_compact(uploaded_file) -> tuple[str, str, int]:
+    uploaded_file.seek(0)
+    raw_bytes = uploaded_file.getvalue()
+    if len(raw_bytes) > MAX_UPLOAD_MB * 1024 * 1024:
+        raise ValueError(f"File exceeds {MAX_UPLOAD_MB} MB limit.")
+
+    img = Image.open(io.BytesIO(raw_bytes))
+    if img.mode in ("RGBA", "P", "LA"):
+        img = img.convert("RGB")
+
+    data = b""
+    b64 = ""
+    for max_side, quality in [(1024, 75), (768, 65), (512, 55)]:
+        work = img.copy()
+        work.thumbnail((max_side, max_side))
+        buf = io.BytesIO()
+        work.save(buf, format="JPEG", quality=quality, optimize=True)
+        data = buf.getvalue()
+        b64 = base64.b64encode(data).decode("utf-8")
+        if len(b64) <= MAX_B64_CHARS:
+            break
+
+    return b64, "image/jpeg", len(data)
+
+
 def buy_links(query: str, label: str = "Search Online") -> str:
     q = urllib.parse.quote_plus(query)
     return (
@@ -222,7 +270,7 @@ def get_client() -> Groq:
 TEXT_MODEL = st.secrets.get("GROQ_TEXT_MODEL", "llama-3.3-70b-versatile")
 VISION_MODEL = st.secrets.get("GROQ_VISION_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct")
 
-history = load_history()
+history = st.session_state.user_history
 profile = infer_user_profile(history)
 
 selected = st.radio(
@@ -251,6 +299,16 @@ with st.sidebar:
     st.write(f"**Preferred Module:** {profile['preferred_tab']}")
     st.write(f"**Top Interests:** {', '.join(profile['top_tags']) or 'Learning...'}")
     st.caption(f"Fallback focus: {profile['fallback_focus']}")
+
+    imported = st.file_uploader("Import History (JSON)", type=["json"], key="import_history")
+    if imported is not None:
+        parsed = parse_history_json(imported.getvalue().decode("utf-8", errors="ignore"))
+        if parsed:
+            st.session_state.user_history = parsed
+            history = parsed
+            profile = infer_user_profile(history)
+            st.success("Imported your private history.")
+
     if history:
         st.download_button(
             "Export History (JSON)",
@@ -259,14 +317,14 @@ with st.sidebar:
             mime="application/json",
             use_container_width=True,
         )
+        if st.button("Clear My History", key="btn_clear_history", use_container_width=True):
+            st.session_state.user_history = []
+            st.rerun()
 
-# ===========================
-# TAB 1: LAPTOP LAB
-# ===========================
 if theme["key"] == "laptop":
     st.markdown(
         '<div class="nexus-card"><div class="nexus-card-title">Hardware Parameters</div>'
-        'Configure budget, priority balance, and technical workload below.</div>',
+        "Configure budget, priority balance, and technical workload below.</div>",
         unsafe_allow_html=True,
     )
     c1, c2, c3 = st.columns(3)
@@ -292,29 +350,38 @@ if theme["key"] == "laptop":
                 f"Budget: {budget} {currency}, Priority: {priority}, Major: {major}, Notes: {notes}\n"
                 f"Learned user tags: {', '.join(profile['top_tags'])}"
             )
-            with st.spinner("Analyzing hardware options..."):
-                resp = client.chat.completions.create(
-                    model=TEXT_MODEL,
-                    messages=[{"role": "system", "content": LAPTOP_SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
+            try:
+                with st.spinner("Analyzing hardware options..."):
+                    resp = client.chat.completions.create(
+                        model=TEXT_MODEL,
+                        messages=[
+                            {"role": "system", "content": LAPTOP_SYSTEM_PROMPT},
+                            {"role": "user", "content": prompt},
+                        ],
+                    )
+                answer = resp.choices[0].message.content or ""
+                st.markdown(answer)
+                st.markdown(
+                    buy_links(f"best laptop for {major} {budget} {currency}", "Matched Laptops"),
+                    unsafe_allow_html=True,
                 )
-            answer = resp.choices[0].message.content or ""
-            st.markdown(answer)
-            st.markdown(
-                buy_links(f"best laptop for {major} {budget} {currency}", "Matched Laptops"),
-                unsafe_allow_html=True,
-            )
-            history = record_search("Laptop Lab", f"{major} ({budget} {currency})", [currency, priority, major], answer)
-            matches = similar_past_searches(major, history[:-1])
-            if matches:
-                st.info("Related past searches: " + ", ".join(m["query"] for m in matches))
+                st.session_state.user_history = record_search(
+                    st.session_state.user_history,
+                    "Laptop Lab",
+                    f"{major} ({budget} {currency})",
+                    [currency, priority, major],
+                    answer,
+                )
+                matches = similar_past_searches(major, st.session_state.user_history[:-1])
+                if matches:
+                    st.info("Related past searches: " + ", ".join(m["query"] for m in matches))
+            except RateLimitError:
+                st.warning("Groq text rate/quota limit hit. Wait ~60s and retry.")
 
-# ===========================
-# TAB 2: SURVIVAL FIELD
-# ===========================
 elif theme["key"] == "survival":
     st.markdown(
         '<div class="nexus-card"><div class="nexus-card-title">Mountain & Field Mission Brief</div>'
-        'Select from 16 environments, add origin/destination, and get gadget buying links + zero-tech natural survival.</div>',
+        "Select from 16 environments, add origin/destination, and get gadget buying links + zero-tech natural survival.</div>",
         unsafe_allow_html=True,
     )
     c1, c2, c3 = st.columns(3)
@@ -330,7 +397,10 @@ elif theme["key"] == "survival":
     budget_text = c6.text_input("Budget (free text)", placeholder="e.g., 45,000 PKR or $180 flexible")
     power_access = c7.selectbox("Power access", ["None", "Solar trickle", "Vehicle 12V", "Intermittent grid"])
 
-    extra_eco = st.text_area("Additional ecosystem / environment notes", placeholder="e.g., rocky river valley, night fog, altitude")
+    extra_eco = st.text_area(
+        "Additional ecosystem / environment notes",
+        placeholder="e.g., rocky river valley, night fog, altitude",
+    )
 
     st.markdown("#### Essential Gear & Online Buying Links")
     scols = st.columns(3)
@@ -347,27 +417,31 @@ elif theme["key"] == "survival":
             f"Budget: {budget_text or 'Not specified'} | Extra ecosystem: {extra_eco or 'None'}\n"
             f"ML Profile: top_tags={profile['top_tags']}, fallback_focus={profile['fallback_focus']}"
         )
-        with st.spinner("Building mountain/field logistics & contingency plan..."):
-            resp = client.chat.completions.create(
-                model=TEXT_MODEL,
-                messages=[{"role": "system", "content": SURVIVAL_SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
+        try:
+            with st.spinner("Building mountain/field logistics & contingency plan..."):
+                resp = client.chat.completions.create(
+                    model=TEXT_MODEL,
+                    messages=[
+                        {"role": "system", "content": SURVIVAL_SYSTEM_PROMPT},
+                        {"role": "user", "content": prompt},
+                    ],
+                )
+            answer = resp.choices[0].message.content or ""
+            st.markdown(answer)
+            st.session_state.user_history = record_search(
+                st.session_state.user_history,
+                "Survival Field",
+                f"{scenario} -> {dest_place or 'General'} ({budget_text or 'no budget'})",
+                [scenario, dest_place, power_access] + profile["top_tags"][:2],
+                answer,
             )
-        answer = resp.choices[0].message.content or ""
-        st.markdown(answer)
-        record_search(
-            "Survival Field",
-            f"{scenario} -> {dest_place or 'General'} ({budget_text or 'no budget'})",
-            [scenario, dest_place, power_access] + profile["top_tags"][:2],
-            answer,
-        )
+        except RateLimitError:
+            st.warning("Groq text rate/quota limit hit. Wait ~60s and retry.")
 
-# ===========================
-# TAB 3: DEVICE & WEAPON OSINT
-# ===========================
 elif theme["key"] == "osint":
     st.markdown(
         '<div class="nexus-card"><div class="nexus-card-title">OSINT Evidence & Part Configuration Intake</div>'
-        'Upload an image or technical file for identification, era, strong/weak parts, and citizen defensive safety.</div>',
+        "Upload an image or technical file for identification, era, strong/weak parts, and citizen defensive safety.</div>",
         unsafe_allow_html=True,
     )
     uploaded = st.file_uploader(
@@ -376,6 +450,13 @@ elif theme["key"] == "osint":
     )
     context_note = st.text_input("Context note", placeholder="e.g., museum artifact, field report, radar/sensor spec")
 
+    if uploaded:
+        file_kb = uploaded.size / 1024
+        st.caption(f"Attached: `{uploaded.name}` ({file_kb:.1f} KB)")
+        if file_kb > MAX_UPLOAD_MB * 1024:
+            st.error(f"File is too large ({file_kb / 1024:.1f} MB). Keep uploads under {MAX_UPLOAD_MB} MB.")
+            st.stop()
+
     if uploaded and uploaded.type.startswith("image/"):
         col_img, col_info = st.columns([1.1, 1])
         with col_img:
@@ -383,10 +464,10 @@ elif theme["key"] == "osint":
         with col_info:
             st.markdown(
                 '<div class="nexus-card"><div class="nexus-card-title">Analysis Scope</div>'
-                '• Identification & Invention Era<br>'
-                '• Strong Points & Special Capabilities<br>'
-                '• Weak Points & Structural Limitations<br>'
-                '• Citizen Defensive Safety Principles</div>',
+                "• Identification & Invention Era<br>"
+                "• Strong Points & Special Capabilities<br>"
+                "• Weak Points & Structural Limitations<br>"
+                "• Citizen Defensive Safety Principles</div>",
                 unsafe_allow_html=True,
             )
     else:
@@ -401,39 +482,78 @@ elif theme["key"] == "osint":
             client = get_client()
             mime = uploaded.type if uploaded else ""
             with st.spinner("Running multimodal configuration analysis..."):
-                if uploaded and mime.startswith("image/"):
-                    b64 = base64.b64encode(uploaded.getvalue()).decode("utf-8")
-                    messages = [{
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": f"{RECOGNITION_SYSTEM_PROMPT}\nContext: {context_note}"},
-                            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
-                        ],
-                    }]
-                    resp = client.chat.completions.create(model=VISION_MODEL, messages=messages)
-                else:
-                    raw_text = uploaded.getvalue().decode("utf-8", errors="ignore")[:8000] if uploaded else ""
-                    resp = client.chat.completions.create(
-                        model=TEXT_MODEL,
-                        messages=[
-                            {"role": "system", "content": RECOGNITION_SYSTEM_PROMPT},
-                            {"role": "user", "content": f"Context: {context_note}\nFile content:\n{raw_text}"},
-                        ],
+                try:
+                    if uploaded and mime.startswith("image/"):
+                        b64, out_mime, out_bytes = encode_image_compact(uploaded)
+                        st.caption(f"Compressed for analysis: {out_bytes / 1024:.1f} KB")
+                        messages = [
+                            {
+                                "role": "user",
+                                "content": [
+                                    {
+                                        "type": "text",
+                                        "text": f"{RECOGNITION_SYSTEM_PROMPT[:1800]}\nContext: {context_note[:300]}",
+                                    },
+                                    {
+                                        "type": "image_url",
+                                        "image_url": {"url": f"data:{out_mime};base64,{b64}"},
+                                    },
+                                ],
+                            }
+                        ]
+                        resp = client.chat.completions.create(model=VISION_MODEL, messages=messages)
+                    else:
+                        raw_text = ""
+                        if uploaded:
+                            if uploaded.name.lower().endswith(".pdf"):
+                                st.info(
+                                    "Raw PDF binary isn't decoded cleanly; paste text or add a context note for best results."
+                                )
+                            else:
+                                raw_text = uploaded.getvalue().decode("utf-8", errors="ignore")[:4000]
+                        resp = client.chat.completions.create(
+                            model=TEXT_MODEL,
+                            messages=[
+                                {"role": "system", "content": RECOGNITION_SYSTEM_PROMPT},
+                                {"role": "user", "content": f"Context: {context_note}\nFile content:\n{raw_text}"},
+                            ],
+                        )
+                    answer = resp.choices[0].message.content or ""
+                    st.markdown(answer)
+                    st.session_state.user_history = record_search(
+                        st.session_state.user_history,
+                        "OSINT Brief",
+                        uploaded.name if uploaded else context_note,
+                        ["osint", mime or "text"],
+                        answer,
                     )
-            answer = resp.choices[0].message.content or ""
-            st.markdown(answer)
-            record_search("OSINT Brief", uploaded.name if uploaded else context_note, ["osint", mime or "text"], answer)
+                except ValueError as e:
+                    st.error(str(e))
+                except RateLimitError:
+                    st.warning(
+                        "Groq vision rate/quota limit hit. Wait ~60s, try a smaller image, or update GROQ_VISION_MODEL in Secrets."
+                    )
+                    if context_note.strip():
+                        fallback = client.chat.completions.create(
+                            model=TEXT_MODEL,
+                            messages=[
+                                {"role": "system", "content": RECOGNITION_SYSTEM_PROMPT},
+                                {
+                                    "role": "user",
+                                    "content": f"Vision rate-limited. Text-only OSINT brief for context: {context_note}",
+                                },
+                            ],
+                        )
+                        st.markdown(fallback.choices[0].message.content or "")
 
-# ===========================
-# TAB 4: HISTORY & ML
-# ===========================
 else:
     st.markdown(
         '<div class="nexus-card"><div class="nexus-card-title">ML Memory & Search Archive</div>'
-        'Review learned interest tags and revisit previous outputs.</div>',
+        "Review learned interest tags and revisit previous outputs.</div>",
         unsafe_allow_html=True,
     )
     st.json(profile)
+    history = st.session_state.user_history
     if not history:
         st.caption("No searches saved yet.")
     else:
