@@ -1,4 +1,6 @@
+import base64
 import json
+import urllib.parse
 import streamlit as st
 from groq import Groq
 from config.prompts import (
@@ -11,41 +13,203 @@ from ml_engine import infer_user_profile, load_history, record_search, similar_p
 
 st.set_page_config(page_title="NEXUS // AI Suite", layout="wide")
 
-THEMES = {
-    "laptop": {"accent": "#38bdf8", "badge": "TECH LAB", "surface": "#0b1320"},
-    "survival": {"accent": "#f59e0b", "badge": "FIELD OPS", "surface": "#17120b"},
-    "osint": {"accent": "#f43f5e", "badge": "OSINT BRIEF", "surface": "#190d14"},
+# --- Embedded SVG Themes (lightweight, high-contrast, never break offline) ---
+SVG_LAPTOP = urllib.parse.quote(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" opacity="0.16">'
+    '<g stroke="#38bdf8" stroke-width="1.5" fill="none">'
+    '<path d="M0 180 L800 180 M100 0 L100 220 M250 0 L250 220 M400 0 L400 220 M550 0 L550 220 M700 0 L700 220"/>'
+    '<rect x="520" y="38" width="180" height="112" rx="8" stroke-width="3"/>'
+    '<path d="M495 162 L725 162 L705 150 L515 150 Z" fill="#38bdf8" fill-opacity="0.2"/>'
+    '<circle cx="610" cy="94" r="24" stroke-dasharray="6 4"/>'
+    '</g></svg>'
+)
+
+SVG_MOUNTAINS = urllib.parse.quote(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" opacity="0.24">'
+    '<polygon points="0,220 140,85 280,220" fill="#f59e0b" fill-opacity="0.22"/>'
+    '<polygon points="180,220 360,40 540,220" fill="#f59e0b" fill-opacity="0.34"/>'
+    '<polygon points="430,220 610,70 790,220" fill="#f59e0b" fill-opacity="0.26"/>'
+    '<polygon points="580,220 710,110 800,220" fill="#d97706" fill-opacity="0.3"/>'
+    '<polyline points="325,75 360,40 395,75 375,68 360,82 345,68 325,75" fill="#fef3c7" fill-opacity="0.5"/>'
+    '</svg>'
+)
+
+SVG_OSINT = urllib.parse.quote(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" opacity="0.20">'
+    '<g stroke="#f43f5e" stroke-width="1.5" fill="none">'
+    '<circle cx="640" cy="110" r="76"/>'
+    '<circle cx="640" cy="110" r="46" stroke-dasharray="8 6"/>'
+    '<circle cx="640" cy="110" r="14"/>'
+    '<line x1="540" y1="110" x2="740" y2="110"/>'
+    '<line x1="640" y1="15" x2="640" y2="205"/>'
+    '<rect x="40" y="30" width="120" height="36" rx="4" stroke-dasharray="4 4"/>'
+    '</g></svg>'
+)
+
+MODULES = {
+    "💻 Laptop Lab": {
+        "key": "laptop",
+        "accent": "#38bdf8",
+        "accent_glow": "rgba(56, 189, 248, 0.28)",
+        "bg": "radial-gradient(circle at top right, #0a2540, #060b14 55%)",
+        "surface": "rgba(11, 24, 42, 0.88)",
+        "hero_svg": SVG_LAPTOP,
+        "badge": "TECH LAB // HARDWARE ARCHITECTURE",
+        "subtitle": "Benchmark-driven laptop matching with visual showcases and online buying links.",
+    },
+    "🧭 Survival Field": {
+        "key": "survival",
+        "accent": "#f59e0b",
+        "accent_glow": "rgba(245, 158, 11, 0.28)",
+        "bg": "radial-gradient(circle at top right, #331f07, #090806 55%)",
+        "surface": "rgba(28, 19, 9, 0.88)",
+        "hero_svg": SVG_MOUNTAINS,
+        "badge": "FIELD OPS // MOUNTAIN & SURVIVAL",
+        "subtitle": "16 environments, origin-to-destination gear sourcing, visuals, and zero-tech contingency protocols.",
+    },
+    "🛡️ Device & Weapon OSINT": {
+        "key": "osint",
+        "accent": "#f43f5e",
+        "accent_glow": "rgba(244, 63, 94, 0.28)",
+        "bg": "radial-gradient(circle at top right, #330d1d, #0b0609 55%)",
+        "surface": "rgba(30, 12, 20, 0.88)",
+        "hero_svg": SVG_OSINT,
+        "badge": "OSINT BRIEF // TACTICAL RECOGNITION",
+        "subtitle": "Multimodal device identification, part configuration breakdown, weak/strong points, and safety principles.",
+    },
+    "📊 History & ML": {
+        "key": "history",
+        "accent": "#10b981",
+        "accent_glow": "rgba(16, 185, 129, 0.28)",
+        "bg": "radial-gradient(circle at top right, #082b20, #060b09 55%)",
+        "surface": "rgba(9, 26, 20, 0.88)",
+        "hero_svg": SVG_LAPTOP,
+        "badge": "ML ENGINE // PERSISTENT MEMORY",
+        "subtitle": "Active TF-IDF similarity profiling, learned interest signals, and saved query archive.",
+    },
 }
 
-def apply_theme(mode: str) -> None:
-    t = THEMES[mode]
+# Reliable visual showcase cards (curated Unsplash high-res photos)
+LAPTOP_VISUALS = [
+    ("Ultrabook / Coding", "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&q=80"),
+    ("Workstation / VMs", "https://images.unsplash.com/photo-1593642632823-8f785ba67e45?w=600&q=80"),
+    ("Performance / Lab", "https://images.unsplash.com/photo-1603302576837-37561b2e2302?w=600&q=80"),
+]
+
+SURVIVAL_VISUALS = [
+    ("Multi-tool & Fire", "https://images.unsplash.com/photo-1504280390367-361c6d9f38f4?w=600&q=80", "survival multitool fire starter"),
+    ("Water Filter & Pack", "https://images.unsplash.com/photo-1551632811-561732d1e306?w=600&q=80", "portable water filter hiking"),
+    ("Solar Power & Headlamp", "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=600&q=80", "solar power bank camping headlamp"),
+]
+
+OSINT_REF_VISUALS = [
+    ("Optics & Sensors", "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=600&q=80"),
+    ("Field Communications", "https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=600&q=80"),
+]
+
+
+def apply_theme(t: dict) -> None:
     st.markdown(
         f"""
         <style>
-        .nexus-header {{
-            border: 1px solid {t["accent"]}55;
-            background: linear-gradient(135deg, {t["surface"]}, #0f1117);
-            border-radius: 14px;
-            padding: 18px 22px;
-            margin-bottom: 14px;
+        .stApp {{
+            background: {t["bg"]};
+            color: #f8fafc;
         }}
-        .nexus-pill {{
+        .nexus-hero {{
+            border: 1px solid {t["accent"]}99;
+            box-shadow: 0 0 36px {t["accent_glow"]};
+            background:
+                url("data:image/svg+xml,{t["hero_svg"]}") right center / cover no-repeat,
+                linear-gradient(135deg, {t["surface"]}, rgba(8, 10, 16, 0.96));
+            border-radius: 16px;
+            padding: 24px 28px;
+            margin-bottom: 18px;
+        }}
+        .nexus-badge {{
             display: inline-block;
-            padding: 3px 10px;
+            padding: 4px 12px;
             border-radius: 999px;
-            font-size: 12px;
-            font-weight: 700;
-            color: #090b10;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            color: #05070a;
             background: {t["accent"]};
-            margin-bottom: 6px;
+            margin-bottom: 10px;
+        }}
+        .nexus-card {{
+            border: 1px solid {t["accent"]}55;
+            background: {t["surface"]};
+            border-radius: 12px;
+            padding: 14px 18px;
+            margin: 10px 0 18px 0;
+        }}
+        .nexus-card-title {{
+            font-size: 12px;
+            font-weight: 800;
+            color: {t["accent"]};
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            margin-bottom: 4px;
+        }}
+        .buy-pill {{
+            display: inline-block;
+            padding: 4px 10px;
+            margin: 4px 6px 0 0;
+            border-radius: 8px;
+            border: 1px solid {t["accent"]}88;
+            color: #f8fafc !important;
+            text-decoration: none;
+            font-size: 12px;
+            background: rgba(255,255,255,0.06);
+        }}
+        .buy-pill:hover {{
+            background: {t["accent"]};
+            color: #05070a !important;
+        }}
+        div[role="radiogroup"] {{
+            gap: 10px;
+            margin-bottom: 16px;
+        }}
+        div[role="radiogroup"] > label {{
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            border-radius: 10px;
+            padding: 8px 16px !important;
+        }}
+        div[role="radiogroup"] > label:hover {{
+            border-color: {t["accent"]};
+            background: {t["accent_glow"]};
+        }}
+        .stTextInput input, .stTextArea textarea, .stNumberInput input, div[data-baseweb="select"] > div {{
+            background-color: rgba(15, 23, 42, 0.92) !important;
+            border: 1px solid rgba(255, 255, 255, 0.22) !important;
+            color: #f8fafc !important;
+            border-radius: 10px !important;
         }}
         div.stButton > button {{
-            border-color: {t["accent"]} !important;
+            background: {t["accent"]} !important;
+            color: #05070a !important;
+            font-weight: 800 !important;
+            border: none !important;
+            border-radius: 10px !important;
+            padding: 0.55rem 1.4rem !important;
+            box-shadow: 0 0 18px {t["accent_glow"]};
         }}
         </style>
         """,
         unsafe_allow_html=True,
     )
+
+
+def buy_links(query: str, label: str = "Search Online") -> str:
+    q = urllib.parse.quote_plus(query)
+    return (
+        f'<a class="buy-pill" href="https://www.amazon.com/s?k={q}" target="_blank">🛒 Amazon: {label}</a>'
+        f'<a class="buy-pill" href="https://www.daraz.pk/catalog/?q={q}" target="_blank">🛍️ Daraz: {label}</a>'
+        f'<a class="buy-pill" href="https://www.google.com/search?tbm=shop&q={q}" target="_blank">🔍 Google Shopping</a>'
+    )
+
 
 def get_client() -> Groq:
     api_key = st.secrets.get("GROQ_API_KEY", "")
@@ -54,32 +218,38 @@ def get_client() -> Groq:
         st.stop()
     return Groq(api_key=api_key)
 
+
 TEXT_MODEL = st.secrets.get("GROQ_TEXT_MODEL", "llama-3.3-70b-versatile")
 VISION_MODEL = st.secrets.get("GROQ_VISION_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct")
 
 history = load_history()
 profile = infer_user_profile(history)
 
-if "active_mode" not in st.session_state:
-    st.session_state.active_mode = "laptop"
-
-apply_theme(st.session_state.active_mode)
+selected = st.radio(
+    "Navigation",
+    list(MODULES.keys()),
+    horizontal=True,
+    label_visibility="collapsed",
+)
+theme = MODULES[selected]
+apply_theme(theme)
 
 st.markdown(
     f"""
-    <div class="nexus-header">
-        <span class="nexus-pill">{THEMES[st.session_state.active_mode]["badge"]}</span>
-        <h2 style="margin:0;">NEXUS // Hardware, Survival & OSINT Suite</h2>
-        <p style="margin:4px 0 0;opacity:0.8;">Unified workspace with adaptive module styling, active ML profiling, and persistent search history.</p>
+    <div class="nexus-hero">
+        <span class="nexus-badge">{theme["badge"]}</span>
+        <h1 style="margin:0; font-size:2.1rem; color:#ffffff;">NEXUS // AI Command Suite</h1>
+        <p style="margin:6px 0 0; color:#e2e8f0; font-size:0.98rem;">{theme["subtitle"]}</p>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
 with st.sidebar:
-    st.subheader("Active ML Profile")
-    st.write(f"**Saved searches:** {len(history)}")
-    st.write(f"**Top interests:** {', '.join(profile['top_tags']) or 'Learning...'}")
+    st.markdown("### Active ML Profile")
+    st.metric("Saved Searches", len(history))
+    st.write(f"**Preferred Module:** {profile['preferred_tab']}")
+    st.write(f"**Top Interests:** {', '.join(profile['top_tags']) or 'Learning...'}")
     st.caption(f"Fallback focus: {profile['fallback_focus']}")
     if history:
         st.download_button(
@@ -87,23 +257,31 @@ with st.sidebar:
             data=json.dumps(history, indent=2),
             file_name="nexus_search_history.json",
             mime="application/json",
+            use_container_width=True,
         )
 
-tab1, tab2, tab3, tab4 = st.tabs([
-    "1. Laptop Lab",
-    "2. Survival Field",
-    "3. Device & Weapon OSINT",
-    "4. History & ML",
-])
-
-with tab1:
-    st.session_state.active_mode = "laptop"
+# ===========================
+# TAB 1: LAPTOP LAB
+# ===========================
+if theme["key"] == "laptop":
+    st.markdown(
+        '<div class="nexus-card"><div class="nexus-card-title">Hardware Parameters</div>'
+        'Configure budget, priority balance, and technical workload below.</div>',
+        unsafe_allow_html=True,
+    )
     c1, c2, c3 = st.columns(3)
     budget = c1.number_input("Budget", min_value=10000, value=150000, step=5000)
     currency = c2.selectbox("Currency", ["PKR", "USD", "EUR", "GBP", "AED"])
     priority = c3.select_slider("Priority", ["Battery", "Balanced", "Performance"], value="Balanced")
     major = st.text_input("Major / Workload", placeholder="e.g., Cybersecurity labs, VMs, C++, CAD")
     notes = st.text_area("Constraints", placeholder="e.g., 16GB+ RAM, matte display, Linux-friendly")
+
+    st.markdown("#### Reference Hardware Classes")
+    cols = st.columns(3)
+    for col, (label, img_url) in zip(cols, LAPTOP_VISUALS):
+        with col:
+            st.image(img_url, caption=label, use_container_width=True)
+            st.markdown(buy_links(f"{label} laptop {budget} {currency}", label), unsafe_allow_html=True)
 
     if st.button("Generate Tech Recommendation", key="btn_laptop"):
         if not major.strip():
@@ -114,19 +292,31 @@ with tab1:
                 f"Budget: {budget} {currency}, Priority: {priority}, Major: {major}, Notes: {notes}\n"
                 f"Learned user tags: {', '.join(profile['top_tags'])}"
             )
-            resp = client.chat.completions.create(
-                model=TEXT_MODEL,
-                messages=[{"role": "system", "content": LAPTOP_SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
-            )
+            with st.spinner("Analyzing hardware options..."):
+                resp = client.chat.completions.create(
+                    model=TEXT_MODEL,
+                    messages=[{"role": "system", "content": LAPTOP_SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
+                )
             answer = resp.choices[0].message.content or ""
             st.markdown(answer)
+            st.markdown(
+                buy_links(f"best laptop for {major} {budget} {currency}", "Matched Laptops"),
+                unsafe_allow_html=True,
+            )
             history = record_search("Laptop Lab", f"{major} ({budget} {currency})", [currency, priority, major], answer)
             matches = similar_past_searches(major, history[:-1])
             if matches:
                 st.info("Related past searches: " + ", ".join(m["query"] for m in matches))
 
-with tab2:
-    st.session_state.active_mode = "survival"
+# ===========================
+# TAB 2: SURVIVAL FIELD
+# ===========================
+elif theme["key"] == "survival":
+    st.markdown(
+        '<div class="nexus-card"><div class="nexus-card-title">Mountain & Field Mission Brief</div>'
+        'Select from 16 environments, add origin/destination, and get gadget buying links + zero-tech natural survival.</div>',
+        unsafe_allow_html=True,
+    )
     c1, c2, c3 = st.columns(3)
     scenario = c1.selectbox("Scenario / Environment (16)", SURVIVAL_SCENARIOS)
     duration = c2.slider("Duration (days)", 1, 30, 3)
@@ -142,6 +332,13 @@ with tab2:
 
     extra_eco = st.text_area("Additional ecosystem / environment notes", placeholder="e.g., rocky river valley, night fog, altitude")
 
+    st.markdown("#### Essential Gear & Online Buying Links")
+    scols = st.columns(3)
+    for col, (label, img_url, q_term) in zip(scols, SURVIVAL_VISUALS):
+        with col:
+            st.image(img_url, caption=label, use_container_width=True)
+            st.markdown(buy_links(q_term, label), unsafe_allow_html=True)
+
     if st.button("Build Adaptive Survival Plan", key="btn_survival"):
         client = get_client()
         prompt = (
@@ -150,10 +347,11 @@ with tab2:
             f"Budget: {budget_text or 'Not specified'} | Extra ecosystem: {extra_eco or 'None'}\n"
             f"ML Profile: top_tags={profile['top_tags']}, fallback_focus={profile['fallback_focus']}"
         )
-        resp = client.chat.completions.create(
-            model=TEXT_MODEL,
-            messages=[{"role": "system", "content": SURVIVAL_SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
-        )
+        with st.spinner("Building mountain/field logistics & contingency plan..."):
+            resp = client.chat.completions.create(
+                model=TEXT_MODEL,
+                messages=[{"role": "system", "content": SURVIVAL_SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
+            )
         answer = resp.choices[0].message.content or ""
         st.markdown(answer)
         record_search(
@@ -163,13 +361,38 @@ with tab2:
             answer,
         )
 
-with tab3:
-    st.session_state.active_mode = "osint"
+# ===========================
+# TAB 3: DEVICE & WEAPON OSINT
+# ===========================
+elif theme["key"] == "osint":
+    st.markdown(
+        '<div class="nexus-card"><div class="nexus-card-title">OSINT Evidence & Part Configuration Intake</div>'
+        'Upload an image or technical file for identification, era, strong/weak parts, and citizen defensive safety.</div>',
+        unsafe_allow_html=True,
+    )
     uploaded = st.file_uploader(
         "Upload photo or file (image, PDF/TXT/MD/JSON/LOG)",
         type=["jpg", "jpeg", "png", "webp", "pdf", "txt", "md", "json", "log"],
     )
     context_note = st.text_input("Context note", placeholder="e.g., museum artifact, field report, radar/sensor spec")
+
+    if uploaded and uploaded.type.startswith("image/"):
+        col_img, col_info = st.columns([1.1, 1])
+        with col_img:
+            st.image(uploaded, caption=f"Uploaded Target: {uploaded.name}", use_container_width=True)
+        with col_info:
+            st.markdown(
+                '<div class="nexus-card"><div class="nexus-card-title">Analysis Scope</div>'
+                '• Identification & Invention Era<br>'
+                '• Strong Points & Special Capabilities<br>'
+                '• Weak Points & Structural Limitations<br>'
+                '• Citizen Defensive Safety Principles</div>',
+                unsafe_allow_html=True,
+            )
+    else:
+        rcols = st.columns(2)
+        for col, (label, img_url) in zip(rcols, OSINT_REF_VISUALS):
+            col.image(img_url, caption=label, use_container_width=True)
 
     if st.button("Run OSINT Recognition", key="btn_osint"):
         if not uploaded and not context_note.strip():
@@ -177,32 +400,39 @@ with tab3:
         else:
             client = get_client()
             mime = uploaded.type if uploaded else ""
-            if uploaded and mime.startswith("image/"):
-                import base64
-                b64 = base64.b64encode(uploaded.getvalue()).decode("utf-8")
-                messages = [{
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": f"{RECOGNITION_SYSTEM_PROMPT}\nContext: {context_note}"},
-                        {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
-                    ],
-                }]
-                resp = client.chat.completions.create(model=VISION_MODEL, messages=messages)
-            else:
-                raw_text = uploaded.getvalue().decode("utf-8", errors="ignore")[:8000] if uploaded else ""
-                resp = client.chat.completions.create(
-                    model=TEXT_MODEL,
-                    messages=[
-                        {"role": "system", "content": RECOGNITION_SYSTEM_PROMPT},
-                        {"role": "user", "content": f"Context: {context_note}\nFile content:\n{raw_text}"},
-                    ],
-                )
+            with st.spinner("Running multimodal configuration analysis..."):
+                if uploaded and mime.startswith("image/"):
+                    b64 = base64.b64encode(uploaded.getvalue()).decode("utf-8")
+                    messages = [{
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": f"{RECOGNITION_SYSTEM_PROMPT}\nContext: {context_note}"},
+                            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
+                        ],
+                    }]
+                    resp = client.chat.completions.create(model=VISION_MODEL, messages=messages)
+                else:
+                    raw_text = uploaded.getvalue().decode("utf-8", errors="ignore")[:8000] if uploaded else ""
+                    resp = client.chat.completions.create(
+                        model=TEXT_MODEL,
+                        messages=[
+                            {"role": "system", "content": RECOGNITION_SYSTEM_PROMPT},
+                            {"role": "user", "content": f"Context: {context_note}\nFile content:\n{raw_text}"},
+                        ],
+                    )
             answer = resp.choices[0].message.content or ""
             st.markdown(answer)
             record_search("OSINT Brief", uploaded.name if uploaded else context_note, ["osint", mime or "text"], answer)
 
-with tab4:
-    st.subheader("Saved Search History & Learned ML Signals")
+# ===========================
+# TAB 4: HISTORY & ML
+# ===========================
+else:
+    st.markdown(
+        '<div class="nexus-card"><div class="nexus-card-title">ML Memory & Search Archive</div>'
+        'Review learned interest tags and revisit previous outputs.</div>',
+        unsafe_allow_html=True,
+    )
     st.json(profile)
     if not history:
         st.caption("No searches saved yet.")
