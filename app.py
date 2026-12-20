@@ -1,244 +1,213 @@
-import base64
-import io
-from urllib.parse import urlparse
-
-import requests
+import json
 import streamlit as st
 from groq import Groq
-from PIL import Image, ImageOps
-
 from config.prompts import (
-    LAPTOP_PROMPT_TEMPLATE,
-    SURVIVAL_PROMPT_TEMPLATE,
-    SYSTEM_GUARDRAILS,
-    VISION_ANALYSIS_PROMPT,
+    LAPTOP_SYSTEM_PROMPT,
+    RECOGNITION_SYSTEM_PROMPT,
+    SURVIVAL_SCENARIOS,
+    SURVIVAL_SYSTEM_PROMPT,
 )
+from ml_engine import infer_user_profile, load_history, record_search, similar_past_searches
 
-MAX_IMAGE_BYTES = 8 * 1024 * 1024  # 8 MB
-ALLOWED_SCHEMES = {"http", "https"}
+st.set_page_config(page_title="NEXUS // AI Suite", layout="wide")
 
-DEFAULT_TEXT_MODEL = "openai/gpt-oss-120b"
-DEFAULT_VISION_MODEL = "qwen/qwen3.8-27b"
+THEMES = {
+    "laptop": {"accent": "#38bdf8", "badge": "TECH LAB", "surface": "#0b1320"},
+    "survival": {"accent": "#f59e0b", "badge": "FIELD OPS", "surface": "#17120b"},
+    "osint": {"accent": "#f43f5e", "badge": "OSINT BRIEF", "surface": "#190d14"},
+}
 
-st.set_page_config(
-    page_title="AI Hardware, Survival & OSINT Suite",
-    page_icon="🛡️",
-    layout="wide",
-)
+def apply_theme(mode: str) -> None:
+    t = THEMES[mode]
+    st.markdown(
+        f"""
+        <style>
+        .nexus-header {{
+            border: 1px solid {t["accent"]}55;
+            background: linear-gradient(135deg, {t["surface"]}, #0f1117);
+            border-radius: 14px;
+            padding: 18px 22px;
+            margin-bottom: 14px;
+        }}
+        .nexus-pill {{
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+            color: #090b10;
+            background: {t["accent"]};
+            margin-bottom: 6px;
+        }}
+        div.stButton > button {{
+            border-color: {t["accent"]} !important;
+        }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
-
-def get_secret_value(key: str, default: str = "") -> str:
-    try:
-        val = st.secrets.get(key, default)
-        return str(val).strip() if val is not None else default
-    except Exception:
-        return default
-
-
-@st.cache_resource
-def get_groq_client(api_key: str) -> Groq:
+def get_client() -> Groq:
+    api_key = st.secrets.get("GROQ_API_KEY", "")
+    if not api_key:
+        st.error("Missing GROQ_API_KEY in Streamlit Secrets.")
+        st.stop()
     return Groq(api_key=api_key)
 
+TEXT_MODEL = st.secrets.get("GROQ_TEXT_MODEL", "llama-3.3-70b-versatile")
+VISION_MODEL = st.secrets.get("GROQ_VISION_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct")
 
-def get_models() -> tuple[str, str]:
-    text_model = get_secret_value("GROQ_TEXT_MODEL", DEFAULT_TEXT_MODEL) or DEFAULT_TEXT_MODEL
-    vision_model = get_secret_value("GROQ_VISION_MODEL", DEFAULT_VISION_MODEL) or DEFAULT_VISION_MODEL
-    return text_model, vision_model
+history = load_history()
+profile = infer_user_profile(history)
 
+if "active_mode" not in st.session_state:
+    st.session_state.active_mode = "laptop"
 
-def load_and_validate_image(uploaded_file=None, image_url: str = "") -> Image.Image | None:
-    raw_bytes: bytes | None = None
+apply_theme(st.session_state.active_mode)
 
-    if uploaded_file is not None:
-        raw_bytes = uploaded_file.getvalue()
-    elif image_url.strip():
-        clean_url = image_url.strip()
-        parsed = urlparse(clean_url)
-        if parsed.scheme.lower() not in ALLOWED_SCHEMES or not parsed.netloc:
-            st.error("Enter a valid http:// or https:// image URL.")
-            return None
-        try:
-            resp = requests.get(
-                clean_url,
-                timeout=10,
-                headers={"User-Agent": "Mozilla/5.0 (AcademicDemo/1.0)"},
-            )
-            resp.raise_for_status()
-            content_type = resp.headers.get("Content-Type", "").lower()
-            if not content_type.startswith("image/"):
-                st.error("URL did not return a supported image.")
-                return None
-            raw_bytes = resp.content
-        except requests.RequestException as exc:
-            st.error(f"Could not fetch image from URL: {exc}")
-            return None
-
-    if raw_bytes is None:
-        return None
-
-    if len(raw_bytes) > MAX_IMAGE_BYTES:
-        st.error("Image exceeds the 8 MB limit.")
-        return None
-
-    try:
-        img = Image.open(io.BytesIO(raw_bytes))
-        img = ImageOps.exif_transpose(img).convert("RGB")
-        img.thumbnail((1280, 1280))
-        return img
-    except Exception:
-        st.error("Uploaded or fetched file is not a valid image.")
-        return None
-
-
-def image_to_data_url(image: Image.Image) -> str:
-    buf = io.BytesIO()
-    image.save(buf, format="JPEG", quality=85)
-    b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
-    return f"data:image/jpeg;base64,{b64}"
-
-
-def run_text_completion(client: Groq, model: str, user_prompt: str) -> str:
-    completion = client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": SYSTEM_GUARDRAILS},
-            {"role": "user", "content": user_prompt},
-        ],
-        temperature=0.35,
-    )
-    return completion.choices[0].message.content or "No response returned."
-
-
-def run_vision_completion(
-    client: Groq,
-    model: str,
-    image: Image.Image,
-    context_note: str,
-) -> str:
-    prompt_text = VISION_ANALYSIS_PROMPT.format(context_note=context_note.strip() or "None")
-    data_url = image_to_data_url(image)
-    completion = client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": SYSTEM_GUARDRAILS},
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": prompt_text},
-                    {"type": "image_url", "image_url": {"url": data_url}},
-                ],
-            },
-        ],
-        temperature=0.25,
-    )
-    return completion.choices[0].message.content or "No analysis returned."
-
-
-st.title("AI Hardware, Survival & OSINT Recognition Suite")
-st.caption("Streamlit + Groq multimodal app with input validation, secrets, and guardrails.")
-
-api_key = get_secret_value("GROQ_API_KEY", "")
-if not api_key:
-    st.warning(
-        "Missing GROQ_API_KEY. Add it to .streamlit/secrets.toml locally or to Streamlit Cloud Secrets."
-    )
-    st.stop()
-
-text_model, vision_model = get_models()
-client = get_groq_client(api_key)
-
-with st.sidebar:
-    st.markdown("### Active Configuration")
-    st.code(f"Text:   {text_model}\nVision: {vision_model}", language="text")
-
-tab1, tab2, tab3 = st.tabs(
-    [
-        "1. Student Laptop Advisor",
-        "2. Survival Gadget Advisor",
-        "3. Device & Weapon Recognizer",
-    ]
+st.markdown(
+    f"""
+    <div class="nexus-header">
+        <span class="nexus-pill">{THEMES[st.session_state.active_mode]["badge"]}</span>
+        <h2 style="margin:0;">NEXUS // Hardware, Survival & OSINT Suite</h2>
+        <p style="margin:4px 0 0;opacity:0.8;">Unified workspace with adaptive module styling, active ML profiling, and persistent search history.</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
 )
 
-with tab1:
-    st.subheader("Student Laptop Recommendations")
-    col1, col2, col3 = st.columns(3)
-    budget = col1.number_input("Budget", min_value=200, max_value=5000000, value=150000, step=5000)
-    currency = col2.selectbox("Currency", ["PKR", "USD", "EUR", "GBP"])
-    portability = col3.select_slider(
-        "Priority",
-        options=["Battery & Lightness", "Balanced", "GPU / Heavy Compute"],
-        value="Balanced",
-    )
-    workload = st.text_input(
-        "Major / Workload",
-        placeholder="e.g., Cybersecurity labs, VMs, C++, note-taking",
-    )
-    notes = st.text_area("Additional constraints", placeholder="e.g., Prefer 16GB RAM, matte screen")
+with st.sidebar:
+    st.subheader("Active ML Profile")
+    st.write(f"**Saved searches:** {len(history)}")
+    st.write(f"**Top interests:** {', '.join(profile['top_tags']) or 'Learning...'}")
+    st.caption(f"Fallback focus: {profile['fallback_focus']}")
+    if history:
+        st.download_button(
+            "Export History (JSON)",
+            data=json.dumps(history, indent=2),
+            file_name="nexus_search_history.json",
+            mime="application/json",
+        )
 
-    if st.button("Recommend Laptops", type="primary"):
-        if not workload.strip():
-            st.error("Please enter a major or workload.")
+tab1, tab2, tab3, tab4 = st.tabs([
+    "1. Laptop Lab",
+    "2. Survival Field",
+    "3. Device & Weapon OSINT",
+    "4. History & ML",
+])
+
+with tab1:
+    st.session_state.active_mode = "laptop"
+    c1, c2, c3 = st.columns(3)
+    budget = c1.number_input("Budget", min_value=10000, value=150000, step=5000)
+    currency = c2.selectbox("Currency", ["PKR", "USD", "EUR", "GBP", "AED"])
+    priority = c3.select_slider("Priority", ["Battery", "Balanced", "Performance"], value="Balanced")
+    major = st.text_input("Major / Workload", placeholder="e.g., Cybersecurity labs, VMs, C++, CAD")
+    notes = st.text_area("Constraints", placeholder="e.g., 16GB+ RAM, matte display, Linux-friendly")
+
+    if st.button("Generate Tech Recommendation", key="btn_laptop"):
+        if not major.strip():
+            st.warning("Enter your major or workload first.")
         else:
-            prompt = LAPTOP_PROMPT_TEMPLATE.format(
-                budget=budget,
-                currency=currency,
-                workload=workload.strip(),
-                portability_priority=portability,
-                notes=notes.strip() or "None",
+            client = get_client()
+            prompt = (
+                f"Budget: {budget} {currency}, Priority: {priority}, Major: {major}, Notes: {notes}\n"
+                f"Learned user tags: {', '.join(profile['top_tags'])}"
             )
-            with st.spinner("Evaluating options..."):
-                try:
-                    st.markdown(run_text_completion(client, text_model, prompt))
-                except Exception as exc:
-                    st.error(f"Groq API error: {exc}")
+            resp = client.chat.completions.create(
+                model=TEXT_MODEL,
+                messages=[{"role": "system", "content": LAPTOP_SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
+            )
+            answer = resp.choices[0].message.content or ""
+            st.markdown(answer)
+            history = record_search("Laptop Lab", f"{major} ({budget} {currency})", [currency, priority, major], answer)
+            matches = similar_past_searches(major, history[:-1])
+            if matches:
+                st.info("Related past searches: " + ", ".join(m["query"] for m in matches))
 
 with tab2:
-    st.subheader("Survival Gadget Recommendations")
-    col1, col2, col3 = st.columns(3)
-    scenario = col1.selectbox(
-        "Scenario",
-        ["Multi-day power outage", "Mountain trek", "Flood / heavy rain", "Remote field kit"],
-    )
-    days = col2.slider("Duration (days)", min_value=1, max_value=30, value=3)
-    max_weight = col3.number_input("Max pack weight (kg)", min_value=1.0, max_value=40.0, value=10.0)
-    power_access = st.selectbox("Power access", ["None", "Intermittent solar", "Vehicle 12V"])
+    st.session_state.active_mode = "survival"
+    c1, c2, c3 = st.columns(3)
+    scenario = c1.selectbox("Scenario / Environment (16)", SURVIVAL_SCENARIOS)
+    duration = c2.slider("Duration (days)", 1, 30, 3)
+    max_weight = c3.number_input("Max pack weight (kg)", min_value=1.0, value=10.0, step=0.5)
 
-    if st.button("Build Survival Kit", type="primary"):
-        prompt = SURVIVAL_PROMPT_TEMPLATE.format(
-            scenario=scenario,
-            days=days,
-            max_weight_kg=max_weight,
-            power_access=power_access,
+    c4, c5 = st.columns(2)
+    current_place = c4.text_input("Current location (optional)", placeholder="e.g., Kharian, Pakistan")
+    dest_place = c5.text_input("Destination country / place", placeholder="e.g., Gilgit-Baltistan / Alpine trail")
+
+    c6, c7 = st.columns(2)
+    budget_text = c6.text_input("Budget (free text)", placeholder="e.g., 45,000 PKR or $180 flexible")
+    power_access = c7.selectbox("Power access", ["None", "Solar trickle", "Vehicle 12V", "Intermittent grid"])
+
+    extra_eco = st.text_area("Additional ecosystem / environment notes", placeholder="e.g., rocky river valley, night fog, altitude")
+
+    if st.button("Build Adaptive Survival Plan", key="btn_survival"):
+        client = get_client()
+        prompt = (
+            f"Scenario: {scenario} | Duration: {duration}d | Max weight: {max_weight}kg | Power: {power_access}\n"
+            f"Current location: {current_place or 'Not specified'} | Destination: {dest_place or 'Not specified'}\n"
+            f"Budget: {budget_text or 'Not specified'} | Extra ecosystem: {extra_eco or 'None'}\n"
+            f"ML Profile: top_tags={profile['top_tags']}, fallback_focus={profile['fallback_focus']}"
         )
-        with st.spinner("Generating kit..."):
-            try:
-                st.markdown(run_text_completion(client, text_model, prompt))
-            except Exception as exc:
-                st.error(f"Groq API error: {exc}")
+        resp = client.chat.completions.create(
+            model=TEXT_MODEL,
+            messages=[{"role": "system", "content": SURVIVAL_SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
+        )
+        answer = resp.choices[0].message.content or ""
+        st.markdown(answer)
+        record_search(
+            "Survival Field",
+            f"{scenario} -> {dest_place or 'General'} ({budget_text or 'no budget'})",
+            [scenario, dest_place, power_access] + profile["top_tags"][:2],
+            answer,
+        )
 
 with tab3:
-    st.subheader("Device & Weapon Recognition (Educational OSINT)")
-    source_mode = st.radio("Image source", ["Upload file", "Image URL"], horizontal=True)
-    uploaded = None
-    url_input = ""
+    st.session_state.active_mode = "osint"
+    uploaded = st.file_uploader(
+        "Upload photo or file (image, PDF/TXT/MD/JSON/LOG)",
+        type=["jpg", "jpeg", "png", "webp", "pdf", "txt", "md", "json", "log"],
+    )
+    context_note = st.text_input("Context note", placeholder="e.g., museum artifact, field report, radar/sensor spec")
 
-    if source_mode == "Upload file":
-        uploaded = st.file_uploader("Upload JPG/PNG/WEBP", type=["jpg", "jpeg", "png", "webp"])
-    else:
-        url_input = st.text_input("Direct image URL", placeholder="https://example.com/item.jpg")
-
-    context_note = st.text_input("Optional context note", placeholder="e.g., museum display, field photo")
-
-    if st.button("Analyze Image", type="primary"):
-        image = load_and_validate_image(uploaded_file=uploaded, image_url=url_input)
-        if image is None and (uploaded is not None or url_input.strip()):
-            st.stop()
-        if image is None:
-            st.error("Provide an image first.")
+    if st.button("Run OSINT Recognition", key="btn_osint"):
+        if not uploaded and not context_note.strip():
+            st.warning("Upload a file or add a context note.")
         else:
-            st.image(image, caption="Validated Input Image", use_container_width=True)
-            with st.spinner("Analyzing capabilities and limitations..."):
-                try:
-                    st.markdown(run_vision_completion(client, vision_model, image, context_note))
-                except Exception as exc:
-                    st.error(f"Groq vision error: {exc}")
+            client = get_client()
+            mime = uploaded.type if uploaded else ""
+            if uploaded and mime.startswith("image/"):
+                import base64
+                b64 = base64.b64encode(uploaded.getvalue()).decode("utf-8")
+                messages = [{
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": f"{RECOGNITION_SYSTEM_PROMPT}\nContext: {context_note}"},
+                        {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
+                    ],
+                }]
+                resp = client.chat.completions.create(model=VISION_MODEL, messages=messages)
+            else:
+                raw_text = uploaded.getvalue().decode("utf-8", errors="ignore")[:8000] if uploaded else ""
+                resp = client.chat.completions.create(
+                    model=TEXT_MODEL,
+                    messages=[
+                        {"role": "system", "content": RECOGNITION_SYSTEM_PROMPT},
+                        {"role": "user", "content": f"Context: {context_note}\nFile content:\n{raw_text}"},
+                    ],
+                )
+            answer = resp.choices[0].message.content or ""
+            st.markdown(answer)
+            record_search("OSINT Brief", uploaded.name if uploaded else context_note, ["osint", mime or "text"], answer)
+
+with tab4:
+    st.subheader("Saved Search History & Learned ML Signals")
+    st.json(profile)
+    if not history:
+        st.caption("No searches saved yet.")
+    else:
+        for idx, item in enumerate(reversed(history), 1):
+            with st.expander(f"{idx}. [{item['tab']}] {item['query']}"):
+                st.write(f"**Tags:** {', '.join(item.get('tags', []))}")
+                st.markdown(item.get("preview", ""))
