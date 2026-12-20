@@ -1,42 +1,45 @@
 import json
 from collections import Counter
-from pathlib import Path
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-DATA_DIR = Path("data")
-HISTORY_FILE = DATA_DIR / "search_history.json"
 
-
-def load_history() -> list[dict]:
-    if not HISTORY_FILE.exists():
-        return []
+def parse_history_json(raw_text: str) -> list[dict]:
     try:
-        return json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+        data = json.loads(raw_text)
+        if isinstance(data, list):
+            return [item for item in data if isinstance(item, dict)][-200:]
     except Exception:
-        return []
+        pass
+    return []
 
 
-def save_history(records: list[dict]) -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    HISTORY_FILE.write_text(json.dumps(records[-200:], indent=2), encoding="utf-8")
-
-
-def record_search(tab: str, query_summary: str, tags: list[str], output_preview: str) -> list[dict]:
-    history = load_history()
-    history.append({
-        "tab": tab,
-        "query": query_summary,
-        "tags": tags,
-        "preview": output_preview[:600],
-    })
-    save_history(history)
-    return history
+def record_search(
+    history: list[dict],
+    tab: str,
+    query_summary: str,
+    tags: list[str],
+    output_preview: str,
+) -> list[dict]:
+    updated = list(history)
+    updated.append(
+        {
+            "tab": tab,
+            "query": query_summary,
+            "tags": tags,
+            "preview": output_preview[:600],
+        }
+    )
+    return updated[-200:]
 
 
 def infer_user_profile(history: list[dict]) -> dict:
     if not history:
-        return {"top_tags": [], "preferred_tab": "Balanced", "fallback_focus": "General redundancy & water safety"}
+        return {
+            "top_tags": [],
+            "preferred_tab": "Balanced",
+            "fallback_focus": "General redundancy & water safety",
+        }
 
     tag_counts = Counter()
     tab_counts = Counter()
@@ -44,14 +47,15 @@ def infer_user_profile(history: list[dict]) -> dict:
         tab_counts[item.get("tab", "")] += 1
         for t in item.get("tags", []):
             if t:
-                tag_counts[t.lower()] += 1
+                tag_counts[str(t).lower()] += 1
 
     top_tags = [k for k, _ in tag_counts.most_common(5)]
     preferred_tab = tab_counts.most_common(1)[0][0] if tab_counts else "Balanced"
 
-    if any(x in " ".join(top_tags) for x in ["cyber", "vm", "linux", "osint", "radio"]):
+    joined = " ".join(top_tags)
+    if any(x in joined for x in ["cyber", "vm", "linux", "osint", "radio"]):
         fallback_focus = "Offline documentation, Faraday/EMP basics, analog signaling"
-    elif any(x in " ".join(top_tags) for x in ["cold", "alpine", "desert", "heat", "flood"]):
+    elif any(x in joined for x in ["cold", "alpine", "desert", "heat", "flood"]):
         fallback_focus = "Microclimate layering, passive solar stills, route discipline"
     else:
         fallback_focus = "Modular rationing, community shelter coordination, low-profile movement"
