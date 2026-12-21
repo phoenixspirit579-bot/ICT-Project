@@ -123,6 +123,19 @@ LAPTOP_VISUALS = [
     ("Performance / Lab", "https://images.unsplash.com/photo-1603302576837-37561b2e2302?w=600&q=80"),
 ]
 
+BRAND_LAPTOP_FALLBACKS = {
+    "macbook": "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&q=80",
+    "apple": "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&q=80",
+    "lenovo": "https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?w=600&q=80",
+    "thinkpad": "https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?w=600&q=80",
+    "dell": "https://images.unsplash.com/photo-1593642632823-8f785ba67e45?w=600&q=80",
+    "hp": "https://images.unsplash.com/photo-1541807084-5c52b6b3adef?w=600&q=80",
+    "asus": "https://images.unsplash.com/photo-1603302576837-37561b2e2302?w=600&q=80",
+    "acer": "https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=600&q=80",
+    "msi": "https://images.unsplash.com/photo-1603302576837-37561b2e2302?w=600&q=80",
+    "default": "https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=600&q=80",
+}
+
 SURVIVAL_VISUALS = [
     ("Multi-tool & Fire", "https://images.unsplash.com/photo-1504280390367-361c6d9f38f4?w=600&q=80", "survival multitool fire starter"),
     ("Water Filter & Pack", "https://images.unsplash.com/photo-1551632811-561732d1e306?w=600&q=80", "portable water filter hiking"),
@@ -135,12 +148,22 @@ OSINT_REF_VISUALS = [
 ]
 
 
+def get_laptop_fallback_image(model_name: str, idx: int) -> str:
+    low = (model_name or "").lower()
+    for brand, url in BRAND_LAPTOP_FALLBACKS.items():
+        if brand != "default" and brand in low:
+            return url
+    return BRAND_LAPTOP_FALLBACKS["default"]
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def fetch_wiki_image(query: str) -> str:
-    """Fetch a thumbnail image URL from Wikipedia's MediaWiki API."""
+    """Search Wikipedia for the best-matching page and return its thumbnail URL."""
     if not query or not query.strip():
         return ""
+    headers = {"User-Agent": "NEXUS-AI-Suite/1.0 (Educational Demo)"}
     try:
+        # 1. Try exact title + redirects first
         resp = requests.get(
             "https://en.wikipedia.org/w/api.php",
             params={
@@ -151,11 +174,32 @@ def fetch_wiki_image(query: str) -> str:
                 "pithumbsize": 600,
                 "redirects": 1,
             },
-            headers={"User-Agent": "NEXUS-AI-Suite/1.0 (Educational Demo)"},
+            headers=headers,
             timeout=5,
         )
         pages = resp.json().get("query", {}).get("pages", {})
         for page in pages.values():
+            thumb = page.get("thumbnail", {}).get("source")
+            if thumb:
+                return thumb
+
+        # 2. Fallback to Wikipedia generator search (finds series pages like "ThinkPad T series")
+        search_resp = requests.get(
+            "https://en.wikipedia.org/w/api.php",
+            params={
+                "action": "query",
+                "generator": "search",
+                "gsrsearch": query.strip(),
+                "gsrlimit": 3,
+                "prop": "pageimages",
+                "format": "json",
+                "pithumbsize": 600,
+            },
+            headers=headers,
+            timeout=5,
+        )
+        s_pages = search_resp.json().get("query", {}).get("pages", {})
+        for page in sorted(s_pages.values(), key=lambda p: p.get("index", 99)):
             thumb = page.get("thumbnail", {}).get("source")
             if thumb:
                 return thumb
@@ -251,6 +295,12 @@ def apply_theme(t: dict, mode: str) -> None:
             padding: 16px 20px;
             margin: 10px 0 16px 0;
             color: {text_main};
+            transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+        }}
+        .nexus-card:hover {{
+            transform: translateY(-2px);
+            border-color: {accent};
+            box-shadow: 0 12px 32px {t["glow"]};
         }}
         .nexus-card-title {{
             font-size: 12px;
@@ -306,6 +356,7 @@ def apply_theme(t: dict, mode: str) -> None:
             border-radius: 10px;
             padding: 8px 16px !important;
             color: {text_main} !important;
+            transition: all 0.15s ease;
         }}
         div[role="radiogroup"] > label:hover {{
             border-color: {accent};
@@ -331,6 +382,11 @@ def apply_theme(t: dict, mode: str) -> None:
             border-radius: 10px !important;
             padding: 0.55rem 1.4rem !important;
             box-shadow: 0 4px 18px {t["glow"]};
+            transition: transform 0.15s ease, filter 0.15s ease;
+        }}
+        div.stButton > button:hover {{
+            transform: translateY(-1px);
+            filter: brightness(1.08);
         }}
         </style>
         """,
@@ -511,8 +567,12 @@ if theme["key"] == "laptop":
                         st.info(f"💡 **Quick Tip:** {data['quick_tip']}")
 
                     for idx, m in enumerate(data["models"]):
-                        fallback_img = LAPTOP_VISUALS[idx % len(LAPTOP_VISUALS)][1]
-                        img_url = fetch_wiki_image(m.get("wiki_query", "")) or fetch_wiki_image(m.get("name", "")) or fallback_img
+                        fallback_img = get_laptop_fallback_image(m.get("name", ""), idx)
+                        img_url = (
+                            fetch_wiki_image(m.get("wiki_query", ""))
+                            or fetch_wiki_image(m.get("name", ""))
+                            or fallback_img
+                        )
                         with st.container():
                             col_img, col_body = st.columns([1, 2])
                             with col_img:
@@ -673,7 +733,8 @@ elif theme["key"] == "survival":
 elif theme["key"] == "osint":
     st.markdown(
         '<div class="nexus-card"><div class="nexus-card-title">OSINT Evidence & Historical Recognition Intake</div>'
-        "Upload an image or file for identification, **origin country flag**, **historical use**, configuration breakdown, and citizen defensive safety.</div>",
+        "Upload an image or file for identification, <strong>origin country flag</strong>, "
+        "<strong>historical use</strong>, configuration breakdown, and citizen defensive safety.</div>",
         unsafe_allow_html=True,
     )
     uploaded = st.file_uploader(
@@ -700,7 +761,7 @@ elif theme["key"] == "osint":
                 "• Historical Use & Deployment Era<br>"
                 "• Part-by-Part Configuration Breakdown<br>"
                 "• Strong Points vs. Weak Points<br>"
-                "• Citizen Defensive Safety Principles</div>",
+                "• Citizen Defensive Safety & Protection Tips</div>",
                 unsafe_allow_html=True,
             )
     else:
@@ -734,7 +795,25 @@ elif theme["key"] == "osint":
                                 ],
                             }
                         ]
-                        resp = client.chat.completions.create(model=VISION_MODEL, messages=messages)
+                        vision_candidates = [
+                            VISION_MODEL,
+                            "meta-llama/llama-4-maverick-17b-128e-instruct",
+                            "llama-3.2-11b-vision-preview",
+                        ]
+                        resp = None
+                        last_err = None
+                        for v_model in dict.fromkeys(vision_candidates):
+                            try:
+                                resp = client.chat.completions.create(
+                                    model=v_model,
+                                    messages=messages,
+                                )
+                                break
+                            except RateLimitError as err:
+                                last_err = err
+                                continue
+                        if resp is None:
+                            raise last_err
                     else:
                         raw_text = ""
                         if uploaded:
@@ -798,9 +877,15 @@ elif theme["key"] == "osint":
                                     st.markdown(f"**{p.get('part', '')}:** {p.get('role', '')}")
 
                         if data.get("defensive_safety"):
-                            with st.expander("🛡️ Citizen Defensive Safety Principles"):
+                            with st.expander("🛡️ Citizen Defensive Safety Principles", expanded=True):
                                 for d in data["defensive_safety"]:
                                     st.write(f"• {d}")
+
+                        if data.get("protection_tips"):
+                            with st.expander("🦺 Protection & Situational Response Tips", expanded=True):
+                                for tip in data["protection_tips"]:
+                                    st.info(tip)
+
                         summary_text = data.get("name", raw[:500])
                     else:
                         st.markdown(raw)
@@ -815,8 +900,11 @@ elif theme["key"] == "osint":
                     )
                 except ValueError as e:
                     st.error(str(e))
-                except RateLimitError:
-                    st.warning("Groq vision rate/quota limit hit. Wait ~60s, try a smaller image, or update GROQ_VISION_MODEL in Secrets.")
+                except RateLimitError as e:
+                    st.warning(
+                        f"Groq vision rate/quota limit hit ({str(e)[:140]}). "
+                        "Wait ~60s, try a smaller image, or update GROQ_VISION_MODEL in Secrets."
+                    )
                     if context_note.strip():
                         fallback = client.chat.completions.create(
                             model=TEXT_MODEL,
