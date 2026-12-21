@@ -30,88 +30,60 @@ if "ui_mode" not in st.session_state:
 MAX_UPLOAD_MB = 8
 MAX_B64_CHARS = 1_200_000
 
-SVG_LAPTOP = urllib.parse.quote(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" opacity="0.18">'
-    '<g stroke="#0284c7" stroke-width="1.5" fill="none">'
-    '<path d="M0 180 L800 180 M100 0 L100 220 M250 0 L250 220 M400 0 L400 220 M550 0 L550 220 M700 0 L700 220"/>'
-    '<rect x="520" y="38" width="180" height="112" rx="8" stroke-width="3"/>'
-    '<path d="M495 162 L725 162 L705 150 L515 150 Z" fill="#0284c7" fill-opacity="0.2"/>'
-    '<circle cx="610" cy="94" r="24" stroke-dasharray="6 4"/>'
-    "</g></svg>"
-)
-
-SVG_MOUNTAINS = urllib.parse.quote(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" opacity="0.22">'
-    '<polygon points="0,220 140,85 280,220" fill="#d97706" fill-opacity="0.22"/>'
-    '<polygon points="180,220 360,40 540,220" fill="#d97706" fill-opacity="0.34"/>'
-    '<polygon points="430,220 610,70 790,220" fill="#d97706" fill-opacity="0.26"/>'
-    '<polygon points="580,220 710,110 800,220" fill="#b45309" fill-opacity="0.3"/>'
-    '<polyline points="325,75 360,40 395,75 375,68 360,82 345,68 325,75" fill="#fef3c7" fill-opacity="0.5"/>'
-    "</svg>"
-)
-
-SVG_OSINT = urllib.parse.quote(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" opacity="0.18">'
-    '<g stroke="#e11d48" stroke-width="1.5" fill="none">'
-    '<circle cx="640" cy="110" r="76"/>'
-    '<circle cx="640" cy="110" r="46" stroke-dasharray="8 6"/>'
-    '<circle cx="640" cy="110" r="14"/>'
-    '<line x1="540" y1="110" x2="740" y2="110"/>'
-    '<line x1="640" y1="15" x2="640" y2="205"/>'
-    '<rect x="40" y="30" width="120" height="36" rx="4" stroke-dasharray="4 4"/>'
-    "</g></svg>"
-)
-
 MODULES = {
     "💻 Laptop Lab": {
         "key": "laptop",
         "accent_dark": "#38bdf8",
         "accent_light": "#0284c7",
-        "glow": "rgba(56, 189, 248, 0.26)",
-        "bg_dark": "radial-gradient(circle at top right, #0a2540, #060b14 58%)",
-        "bg_light": "radial-gradient(circle at top right, #e0f2fe, #f8fafc 60%)",
-        "surface_dark": "rgba(11, 24, 42, 0.88)",
-        "surface_light": "rgba(255, 255, 255, 0.94)",
-        "hero_svg": SVG_LAPTOP,
+        "glow": "rgba(56, 189, 248, 0.28)",
+        "bg_photo": "https://images.unsplash.com/photo-1498050108023-c5249f4df085?w=1800&q=80",
+        "hero_photo": "https://images.unsplash.com/photo-1518770660439-4636190af475?w=1400&q=80",
+        "overlay_dark": "rgba(7, 15, 28, 0.80)",
+        "overlay_light": "rgba(240, 249, 255, 0.84)",
+        "surface_dark": "rgba(10, 22, 38, 0.86)",
+        "surface_light": "rgba(255, 255, 255, 0.90)",
         "badge": "TECH LAB // HARDWARE ARCHITECTURE",
-        "subtitle": "Visual device-first matching with real photos, limitations, and Pakistan + global buying spots.",
+        "subtitle": "Visual device-first matching with real photos, limitations, and exact Pakistan + global buying spots.",
     },
     "🧭 Survival Field": {
         "key": "survival",
         "accent_dark": "#f59e0b",
         "accent_light": "#b45309",
-        "glow": "rgba(245, 158, 11, 0.25)",
-        "bg_dark": "radial-gradient(circle at top right, #331f07, #090806 58%)",
-        "bg_light": "radial-gradient(circle at top right, #fef3c7, #fafaf9 60%)",
-        "surface_dark": "rgba(28, 19, 9, 0.88)",
-        "surface_light": "rgba(255, 255, 255, 0.94)",
-        "hero_svg": SVG_MOUNTAINS,
+        "glow": "rgba(245, 158, 11, 0.28)",
+        "bg_photo": "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=1800&q=80",
+        "hero_photo": "https://images.unsplash.com/photo-1501785888041-af3ef285b470?w=1400&q=80",
+        "overlay_dark": "rgba(20, 14, 7, 0.76)",
+        "overlay_light": "rgba(255, 251, 235, 0.82)",
+        "surface_dark": "rgba(28, 20, 10, 0.86)",
+        "surface_light": "rgba(255, 255, 255, 0.90)",
         "badge": "FIELD OPS // MOUNTAIN & SURVIVAL",
-        "subtitle": "Interactive checklists, crucial everyday essentials, gear sourcing, and zero-tech contingencies.",
+        "subtitle": "Nature-ready field plans, everyday essentials, where to buy gear, zero-tech contingencies, and civilian rescue safety.",
     },
     "🛡️ Device & Weapon OSINT": {
         "key": "osint",
         "accent_dark": "#f43f5e",
         "accent_light": "#be123c",
-        "glow": "rgba(244, 63, 94, 0.25)",
-        "bg_dark": "radial-gradient(circle at top right, #330d1d, #0b0609 58%)",
-        "bg_light": "radial-gradient(circle at top right, #ffe4e6, #fafaf9 60%)",
-        "surface_dark": "rgba(30, 12, 20, 0.88)",
-        "surface_light": "rgba(255, 255, 255, 0.94)",
-        "hero_svg": SVG_OSINT,
+        "glow": "rgba(244, 63, 94, 0.28)",
+        "bg_photo": "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1800&q=80",
+        "hero_photo": "https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1400&q=80",
+        "overlay_dark": "rgba(22, 8, 14, 0.82)",
+        "overlay_light": "rgba(255, 241, 242, 0.84)",
+        "surface_dark": "rgba(30, 12, 20, 0.86)",
+        "surface_light": "rgba(255, 255, 255, 0.90)",
         "badge": "OSINT BRIEF // TACTICAL RECOGNITION",
-        "subtitle": "Origin country flags, historical deployment, part breakdown, and citizen defensive safety.",
+        "subtitle": "Origin country flags, historical deployment, part breakdown, and civilian self-protection & bystander safety.",
     },
     "📊 History & ML": {
         "key": "history",
         "accent_dark": "#10b981",
         "accent_light": "#047857",
-        "glow": "rgba(16, 185, 129, 0.25)",
-        "bg_dark": "radial-gradient(circle at top right, #082b20, #060b09 58%)",
-        "bg_light": "radial-gradient(circle at top right, #d1fae5, #f8fafc 60%)",
-        "surface_dark": "rgba(9, 26, 20, 0.88)",
-        "surface_light": "rgba(255, 255, 255, 0.94)",
-        "hero_svg": SVG_LAPTOP,
+        "glow": "rgba(16, 185, 129, 0.28)",
+        "bg_photo": "https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=1800&q=80",
+        "hero_photo": "https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=1400&q=80",
+        "overlay_dark": "rgba(7, 22, 17, 0.80)",
+        "overlay_light": "rgba(236, 253, 245, 0.84)",
+        "surface_dark": "rgba(9, 26, 20, 0.86)",
+        "surface_light": "rgba(255, 255, 255, 0.90)",
         "badge": "ML ENGINE // PERSISTENT MEMORY",
         "subtitle": "Active TF-IDF similarity profiling, learned interest signals, and private session archive.",
     },
@@ -163,7 +135,6 @@ def fetch_wiki_image(query: str) -> str:
         return ""
     headers = {"User-Agent": "NEXUS-AI-Suite/1.0 (Educational Demo)"}
     try:
-        # 1. Try exact title + redirects first
         resp = requests.get(
             "https://en.wikipedia.org/w/api.php",
             params={
@@ -183,7 +154,6 @@ def fetch_wiki_image(query: str) -> str:
             if thumb:
                 return thumb
 
-        # 2. Fallback to Wikipedia generator search (finds series pages like "ThinkPad T series")
         search_resp = requests.get(
             "https://en.wikipedia.org/w/api.php",
             params={
@@ -229,32 +199,36 @@ def parse_json_response(raw: str) -> dict | None:
 def apply_theme(t: dict, mode: str) -> None:
     is_light = mode == "Light"
     accent = t["accent_light"] if is_light else t["accent_dark"]
-    bg = t["bg_light"] if is_light else t["bg_dark"]
+    overlay = t["overlay_light"] if is_light else t["overlay_dark"]
     surface = t["surface_light"] if is_light else t["surface_dark"]
-    hero_grad = (
-        "linear-gradient(135deg, rgba(255,255,255,0.96), rgba(241,245,249,0.94))"
+    hero_overlay = (
+        "linear-gradient(115deg, rgba(255,255,255,0.92) 45%, rgba(255,255,255,0.55))"
         if is_light
-        else f"linear-gradient(135deg, {surface}, rgba(8, 10, 16, 0.96))"
+        else "linear-gradient(115deg, rgba(6,10,16,0.90) 45%, rgba(6,10,16,0.50))"
     )
     text_main = "#0f172a" if is_light else "#f8fafc"
     text_muted = "#334155" if is_light else "#cbd5e1"
-    input_bg = "#ffffff" if is_light else "rgba(15, 23, 42, 0.92)"
+    input_bg = "rgba(255, 255, 255, 0.92)" if is_light else "rgba(15, 23, 42, 0.88)"
     input_border = "rgba(15, 23, 42, 0.22)" if is_light else "rgba(255, 255, 255, 0.22)"
-    pill_bg = "rgba(15, 23, 42, 0.05)" if is_light else "rgba(255, 255, 255, 0.06)"
-    pill_border = "rgba(15, 23, 42, 0.16)" if is_light else "rgba(255, 255, 255, 0.16)"
-    sidebar_bg = "#f1f5f9" if is_light else "#0b0f17"
+    pill_bg = "rgba(255, 255, 255, 0.72)" if is_light else "rgba(15, 23, 42, 0.65)"
+    pill_border = "rgba(15, 23, 42, 0.16)" if is_light else "rgba(255, 255, 255, 0.20)"
+    sidebar_bg = "rgba(241, 245, 249, 0.92)" if is_light else "rgba(11, 15, 23, 0.92)"
     btn_text = "#ffffff" if is_light else "#05070a"
-    card_shadow = "0 8px 24px rgba(15, 23, 42, 0.08)" if is_light else "0 10px 30px rgba(0,0,0,0.38)"
+    card_shadow = "0 10px 28px rgba(15, 23, 42, 0.10)" if is_light else "0 12px 32px rgba(0,0,0,0.45)"
 
     st.markdown(
         f"""
         <style>
         .stApp {{
-            background: {bg};
+            background-image: linear-gradient({overlay}, {overlay}), url("{t['bg_photo']}");
+            background-size: cover;
+            background-position: center;
+            background-attachment: fixed;
             color: {text_main};
         }}
         section[data-testid="stSidebar"] {{
             background-color: {sidebar_bg};
+            backdrop-filter: blur(12px);
             border-right: 1px solid {input_border};
         }}
         section[data-testid="stSidebar"] * {{
@@ -267,11 +241,13 @@ def apply_theme(t: dict, mode: str) -> None:
             color: {text_muted} !important;
         }}
         .nexus-hero {{
-            border: 1px solid {accent}88;
-            box-shadow: 0 12px 36px {t["glow"]};
-            background: url("data:image/svg+xml,{t["hero_svg"]}") right center / cover no-repeat, {hero_grad};
-            border-radius: 16px;
-            padding: 24px 28px;
+            border: 1px solid {accent}99;
+            box-shadow: 0 14px 38px {t["glow"]};
+            background-image: {hero_overlay}, url("{t['hero_photo']}");
+            background-size: cover;
+            background-position: center;
+            border-radius: 18px;
+            padding: 28px 32px;
             margin-bottom: 18px;
             backdrop-filter: blur(10px);
         }}
@@ -290,6 +266,7 @@ def apply_theme(t: dict, mode: str) -> None:
             position: relative;
             border: 1px solid {accent}55;
             background: {surface};
+            backdrop-filter: blur(10px);
             box-shadow: {card_shadow};
             border-radius: 14px;
             padding: 16px 20px;
@@ -352,6 +329,7 @@ def apply_theme(t: dict, mode: str) -> None:
         }}
         div[role="radiogroup"] > label {{
             background: {pill_bg};
+            backdrop-filter: blur(8px);
             border: 1px solid {pill_border};
             border-radius: 10px;
             padding: 8px 16px !important;
@@ -419,11 +397,18 @@ def encode_image_compact(uploaded_file) -> tuple[str, str, int]:
     return b64, "image/jpeg", len(data)
 
 
-def buy_links(query: str, label: str = "Search Online") -> str:
+def buy_links(query: str, label: str = "Search Online", include_pk_stores: bool = False) -> str:
     q = urllib.parse.quote_plus(query)
+    pk_html = ""
+    if include_pk_stores:
+        pk_html = (
+            f'<a class="buy-pill" href="https://www.paklap.pk/catalogsearch/result/?q={q}" target="_blank">💻 PakLap</a>'
+            f'<a class="buy-pill" href="https://www.czone.com.pk/search.aspx?kw={q}" target="_blank">🖥️ Czone</a>'
+        )
     return (
-        f'<a class="buy-pill" href="https://www.amazon.com/s?k={q}" target="_blank">🛒 Amazon: {label}</a>'
         f'<a class="buy-pill" href="https://www.daraz.pk/catalog/?q={q}" target="_blank">🛍️ Daraz: {label}</a>'
+        f"{pk_html}"
+        f'<a class="buy-pill" href="https://www.amazon.com/s?k={q}" target="_blank">🛒 Amazon</a>'
         f'<a class="buy-pill" href="https://www.google.com/search?tbm=shop&q={q}" target="_blank">🔍 Google Shopping</a>'
     )
 
@@ -507,7 +492,7 @@ st.markdown(
 if theme["key"] == "laptop":
     st.markdown(
         '<div class="nexus-card"><div class="nexus-card-title">Step 1 — Choose Device Type & Parameters</div>'
-        "Pick your device type first, then enter your field, desired specs, and location for visual recommendations with photos, limitations, and Pakistan + global stores.</div>",
+        "Pick your device type first, then enter your field, desired specs, and location for visual recommendations with photos, limitations, and exact Pakistan + global buying spots.</div>",
         unsafe_allow_html=True,
     )
     device_type = st.selectbox(
@@ -546,7 +531,7 @@ if theme["key"] == "laptop":
                 f"Budget: {budget} {currency} | Priority: {priority}\n"
                 f"Field / Purpose / Work: {major}\n"
                 f"Desired Specifications: {specs or 'None specified'}\n"
-                f"User Location: {location or 'Pakistan (general)'}\n"
+                f"User Location: {location or 'Kharian, Pakistan'}\n"
                 f"Learned user tags: {', '.join(profile['top_tags'])}"
             )
             try:
@@ -588,9 +573,18 @@ if theme["key"] == "laptop":
                                 lims = m.get("limitations", [])
                                 if lims:
                                     st.markdown("**⚠️ Limitations:** " + " · ".join(lims))
-                                st.markdown(f"**🇵🇰 Pakistan:** {m.get('buy_pakistan', '')}")
-                                st.markdown(f"**🌍 International:** {m.get('buy_global', '')}")
-                                st.markdown(buy_links(m.get("name", major), m.get("name", "Search")), unsafe_allow_html=True)
+                                st.markdown(
+                                    f'<div class="nexus-card" style="padding:12px 14px; margin:8px 0;">'
+                                    f'<div class="nexus-card-title">📍 Where to Buy</div>'
+                                    f'<strong>🇵🇰 Pakistan:</strong> {m.get("buy_pakistan", "Dubai Plaza Rawalpindi, Blue Area Islamabad, Hafeez Centre Lahore, PakLap, Czone, Daraz")}<br>'
+                                    f'<strong>🌍 Global:</strong> {m.get("buy_global", "Amazon, Best Buy, B&H, Newegg")}'
+                                    f"</div>",
+                                    unsafe_allow_html=True,
+                                )
+                                st.markdown(
+                                    buy_links(m.get("name", major), m.get("name", "Search"), include_pk_stores=True),
+                                    unsafe_allow_html=True,
+                                )
                         st.divider()
 
                     if data.get("in_person_checklist"):
@@ -620,7 +614,7 @@ if theme["key"] == "laptop":
         for col, (label, img_url) in zip(cols, LAPTOP_VISUALS):
             with col:
                 st.image(img_url, caption=label, use_container_width=True)
-                st.markdown(buy_links(f"{label} laptop {budget} {currency}", label), unsafe_allow_html=True)
+                st.markdown(buy_links(f"{label} laptop {budget} {currency}", label, include_pk_stores=True), unsafe_allow_html=True)
 
 # ------------------------------------------------------------------
 # MODULE 2: SURVIVAL FIELD
@@ -628,7 +622,7 @@ if theme["key"] == "laptop":
 elif theme["key"] == "survival":
     st.markdown(
         '<div class="nexus-card"><div class="nexus-card-title">Mountain & Field Mission Brief</div>'
-        "Select from 16 environments to get interactive checklists, common yet crucial everyday essentials, gear buying links, and zero-tech survival.</div>",
+        "Select from 16 environments to get interactive checklists, everyday essentials, <strong>where to buy gear</strong>, zero-tech survival, and <strong>civilian protection & rescue tips</strong>.</div>",
         unsafe_allow_html=True,
     )
     c1, c2, c3 = st.columns(3)
@@ -660,7 +654,7 @@ elif theme["key"] == "survival":
         client = get_client()
         prompt = (
             f"Scenario: {scenario} | Duration: {duration}d | Max weight: {max_weight}kg | Power: {power_access}\n"
-            f"Current location: {current_place or 'Not specified'} | Destination: {dest_place or 'Not specified'}\n"
+            f"Current location: {current_place or 'Kharian, Pakistan'} | Destination: {dest_place or 'Not specified'}\n"
             f"Budget: {budget_text or 'Not specified'} | Extra ecosystem: {extra_eco or 'None'}\n"
             f"ML Profile: top_tags={profile['top_tags']}, fallback_focus={profile['fallback_focus']}"
         )
@@ -691,8 +685,17 @@ elif theme["key"] == "survival":
                         st.markdown(f"✅ **{e.get('item', '')}** — {e.get('why', '')}")
 
                 if data.get("gear_loadout"):
-                    st.markdown("#### ⚖️ Recommended Gear Loadout")
+                    st.markdown("#### ⚖️ Recommended Gear Loadout & Availability")
                     st.dataframe(data["gear_loadout"], use_container_width=True, hide_index=True)
+
+                wtb = data.get("where_to_buy_summary", {})
+                st.markdown(
+                    f'<div class="nexus-card"><div class="nexus-card-title">🛒 Where to Buy This Gear</div>'
+                    f'<strong>🇵🇰 Pakistan:</strong> {wtb.get("pakistan", "Saddar Rawalpindi, Raja Bazaar, Shah Alam Market Lahore, Jinnah Super Islamabad, trekking shops in Gilgit/Skardu, Daraz.pk")}<br>'
+                    f'<strong>🌍 Global:</strong> {wtb.get("global", "Amazon, Decathlon, REI, Backcountry, local outdoor outfitters")}'
+                    f"</div>",
+                    unsafe_allow_html=True,
+                )
 
                 ovl = data.get("origin_vs_local", {})
                 c_home, c_dest = st.columns(2)
@@ -704,6 +707,11 @@ elif theme["key"] == "survival":
                     with st.expander("📍 Source Near Destination", expanded=True):
                         for item in ovl.get("buy_near_destination", []):
                             st.write(f"• {item}")
+
+                if data.get("civilian_protection_tips"):
+                    with st.expander("🛡️ Civilian Protection & Helping Others in Danger", expanded=True):
+                        for tip in data["civilian_protection_tips"]:
+                            st.info(tip)
 
                 if data.get("zero_tech_protocols"):
                     with st.expander("🔥 Zero-Tech / Natural Contingency Protocols"):
@@ -734,7 +742,7 @@ elif theme["key"] == "osint":
     st.markdown(
         '<div class="nexus-card"><div class="nexus-card-title">OSINT Evidence & Historical Recognition Intake</div>'
         "Upload an image or file for identification, <strong>origin country flag</strong>, "
-        "<strong>historical use</strong>, configuration breakdown, and citizen defensive safety.</div>",
+        "<strong>historical use</strong>, configuration breakdown, and <strong>civilian protection & bystander safety</strong>.</div>",
         unsafe_allow_html=True,
     )
     uploaded = st.file_uploader(
@@ -761,7 +769,7 @@ elif theme["key"] == "osint":
                 "• Historical Use & Deployment Era<br>"
                 "• Part-by-Part Configuration Breakdown<br>"
                 "• Strong Points vs. Weak Points<br>"
-                "• Citizen Defensive Safety & Protection Tips</div>",
+                "• Civilian Protection & Helping Others in Danger</div>",
                 unsafe_allow_html=True,
             )
     else:
@@ -885,6 +893,11 @@ elif theme["key"] == "osint":
                             with st.expander("🦺 Protection & Situational Response Tips", expanded=True):
                                 for tip in data["protection_tips"]:
                                     st.info(tip)
+
+                        if data.get("civilian_protection_tips"):
+                            with st.expander("🚨 Protecting Yourself & Helping Others in Danger", expanded=True):
+                                for ctip in data["civilian_protection_tips"]:
+                                    st.warning(ctip)
 
                         summary_text = data.get("name", raw[:500])
                     else:
