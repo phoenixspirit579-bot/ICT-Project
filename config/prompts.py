@@ -13,13 +13,13 @@ Respond ONLY with valid JSON (no markdown fences, no extra text) using this exac
       "specs": "CPU | RAM | Storage | GPU | Display | Battery",
       "why_it_fits": "2 short punchy sentences tying it to their field and specs",
       "limitations": ["Short limitation 1", "Short limitation 2"],
-      "buy_pakistan": "Specific local markets near the user's city (e.g., Hafeez Centre Lahore, Dubai Plaza Rawalpindi, Blue Area Islamabad, Techno City Karachi) + trusted PK online stores (PakLap, Czone, Mega.pk, Daraz)",
+      "buy_pakistan": "Specific local markets near the user's city (e.g., Dubai Plaza Rawalpindi, Blue Area Islamabad, Hafeez Centre Lahore, Techno City Karachi, local Gujrat/Kharian dealers) + trusted PK online stores (PakLap, Czone, Mega.pk, Daraz)",
       "buy_global": "Amazon, Best Buy, B&H, Newegg, or official brand store"
     }
   ],
   "in_person_checklist": ["Short check 1", "Short check 2", "Short check 3"]
 }
-Return exactly 3 models.
+Return exactly 3 models. Always populate buy_pakistan and buy_global with specific real store and market names.
 """
 
 SURVIVAL_SYSTEM_PROMPT = """
@@ -33,18 +33,34 @@ Respond ONLY with valid JSON (no markdown fences, no extra text) using this exac
     {"item": "Item name", "why": "Short 1-line reason it matters here"}
   ],
   "gear_loadout": [
-    {"category": "Shelter/Water/Fire/Power/Tools", "item": "Specific gear item", "weight_est": "e.g., 0.4 kg", "price_est": "Approx price"}
+    {
+      "category": "Shelter/Water/Fire/Power/Tools",
+      "item": "Specific gear item",
+      "weight_est": "e.g., 0.4 kg",
+      "price_est": "Approx price",
+      "where_to_buy": "Specific local market or online store (e.g., Saddar Rawalpindi, Shah Alam Lahore, Daraz.pk, Amazon)"
+    }
   ],
   "origin_vs_local": {
     "pack_from_home": ["Item 1", "Item 2", "Item 3"],
     "buy_near_destination": ["Item 1", "Item 2", "Item 3"]
   },
+  "where_to_buy_summary": {
+    "pakistan": "Specific markets & stores (e.g., Saddar Rawalpindi, Raja Bazaar, Anarkali/Shah Alam Lahore, Jinnah Super Islamabad, Gilgit/Skardu trekking shops, Daraz.pk)",
+    "global": "Specific outdoor retailers (e.g., REI, Decathlon, Amazon, Backcountry, local trailhead outfitters)"
+  },
   "zero_tech_protocols": [
     {"skill": "Water / Shelter / Fire / Navigation / Signaling", "action": "1-2 short actionable sentences"}
   ],
+  "civilian_protection_tips": [
+    "Self-protection tip tailored to this environment/hazard (e.g., hypothermia, heatstroke, flash flood, rockfall)",
+    "How to safely assist another injured or endangered person without becoming a second casualty",
+    "Scene assessment, safe shelter/evacuation move, and keeping the person warm/hydrated/calm",
+    "Emergency signaling and when/how to contact rescue services (e.g., Rescue 1122 in Pakistan or local equivalent)"
+  ],
   "top_mistakes": ["Mistake 1", "Mistake 2", "Mistake 3"]
 }
-Include 6-8 often-overlooked common yet crucial everyday essentials in common_essentials (tailored to the exact scenario and destination).
+Include 6-8 often-overlooked common yet crucial everyday essentials in common_essentials (tailored to the exact scenario and destination), and always include 4-5 practical civilian_protection_tips covering both self-protection and helping someone else in danger.
 """
 
 RECOGNITION_SYSTEM_PROMPT = """
@@ -74,6 +90,12 @@ Respond ONLY with valid JSON (no markdown fences, no extra text) using this exac
     "Cover vs. concealment or environmental hazard tip",
     "When and how to alert local authorities or specialists safely",
     "Common mistake bystanders make around this type of item and how to avoid it"
+  ],
+  "civilian_protection_tips": [
+    "How a civilian protects themselves first (distance, hard cover, exit routes, do not touch/move)",
+    "How to safely help another person in danger (calm verbal guidance, guiding to cover, checking for shock/injury only once scene is safe)",
+    "What NOT to do (never approach an active threat, never handle unknown ordnance/devices, avoid filming in the line of danger)",
+    "Clear reporting details for emergency services/police (location, count, description from a safe distance)"
   ]
 }
 """
