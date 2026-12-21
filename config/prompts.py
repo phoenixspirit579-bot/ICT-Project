@@ -64,7 +64,17 @@ Respond ONLY with valid JSON (no markdown fences, no extra text) using this exac
   ],
   "strong_points": ["Short strength 1", "Short strength 2", "Short strength 3"],
   "weak_points": ["Short limitation 1", "Short limitation 2", "Short limitation 3"],
-  "defensive_safety": ["Safe citizen identification/hazard principle 1", "Principle 2", "Principle 3"]
+  "defensive_safety": [
+    "Safe citizen identification/hazard principle 1",
+    "Principle 2",
+    "Principle 3"
+  ],
+  "protection_tips": [
+    "Immediate safety / distance / non-handling rule tailored to this object",
+    "Cover vs. concealment or environmental hazard tip",
+    "When and how to alert local authorities or specialists safely",
+    "Common mistake bystanders make around this type of item and how to avoid it"
+  ]
 }
 """
 
