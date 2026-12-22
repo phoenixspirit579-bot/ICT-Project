@@ -28,7 +28,8 @@ if "ui_mode" not in st.session_state:
     st.session_state.ui_mode = "Dark"
 
 MAX_UPLOAD_MB = 15
-TARGET_B64_CHARS = 900_000
+TARGET_B64_CHARS = 180_000  # ~135 KB compressed payload for Groq free-tier TPM
+MAX_VISION_DIM = 512        # Caps pixel tile tokens sent to Groq vision
 
 MODULES = {
     "💻 Laptop Lab": {
@@ -43,7 +44,7 @@ MODULES = {
         "surface_dark": "rgba(10, 22, 38, 0.86)",
         "surface_light": "rgba(255, 255, 255, 0.90)",
         "badge": "TECH LAB // HARDWARE ARCHITECTURE",
-        "subtitle": "Visual device-first matching with real photos, limitations, and exact Pakistan + global buying spots.",
+        "subtitle": "Visual device-first matching with abilities, limitations, and exact Pakistan + global buying spots.",
     },
     "🧭 Survival Field": {
         "key": "survival",
@@ -95,19 +96,6 @@ LAPTOP_VISUALS = [
     ("Performance / Lab", "https://images.unsplash.com/photo-1603302576837-37561b2e2302?w=600&q=80"),
 ]
 
-BRAND_LAPTOP_FALLBACKS = {
-    "macbook": "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&q=80",
-    "apple": "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=600&q=80",
-    "lenovo": "https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?w=600&q=80",
-    "thinkpad": "https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?w=600&q=80",
-    "dell": "https://images.unsplash.com/photo-1593642632823-8f785ba67e45?w=600&q=80",
-    "hp": "https://images.unsplash.com/photo-1541807084-5c52b6b3adef?w=600&q=80",
-    "asus": "https://images.unsplash.com/photo-1603302576837-37561b2e2302?w=600&q=80",
-    "acer": "https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=600&q=80",
-    "msi": "https://images.unsplash.com/photo-1603302576837-37561b2e2302?w=600&q=80",
-    "default": "https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=600&q=80",
-}
-
 SURVIVAL_VISUALS = [
     ("Multi-tool & Fire", "https://images.unsplash.com/photo-1504280390367-361c6d9f38f4?w=600&q=80", "survival multitool fire starter"),
     ("Water Filter & Pack", "https://images.unsplash.com/photo-1551632811-561732d1e306?w=600&q=80", "portable water filter hiking"),
@@ -120,26 +108,19 @@ OSINT_REF_VISUALS = [
 ]
 
 
-def get_laptop_fallback_image(model_name: str, idx: int) -> str:
-    low = (model_name or "").lower()
-    for brand, url in BRAND_LAPTOP_FALLBACKS.items():
-        if brand != "default" and brand in low:
-            return url
-    return BRAND_LAPTOP_FALLBACKS["default"]
-
-
 @st.cache_data(ttl=3600, show_spinner=False)
-def fetch_wiki_image(query: str) -> str:
-    """Search Wikipedia for the best-matching page and return its thumbnail URL."""
+def fetch_wiki_image(query: str, strict_match: bool = False) -> str:
+    """Fetch a Wikipedia thumbnail. When strict_match=True, return '' if the title doesn't match the query."""
     if not query or not query.strip():
         return ""
+    q_clean = query.strip()
     headers = {"User-Agent": "NEXUS-AI-Suite/1.0 (Educational Demo)"}
     try:
         resp = requests.get(
             "https://en.wikipedia.org/w/api.php",
             params={
                 "action": "query",
-                "titles": query.strip(),
+                "titles": q_clean,
                 "prop": "pageimages",
                 "format": "json",
                 "pithumbsize": 600,
@@ -150,16 +131,21 @@ def fetch_wiki_image(query: str) -> str:
         )
         pages = resp.json().get("query", {}).get("pages", {})
         for page in pages.values():
+            if page.get("missing") is not None:
+                continue
             thumb = page.get("thumbnail", {}).get("source")
             if thumb:
                 return thumb
+
+        if strict_match:
+            return ""
 
         search_resp = requests.get(
             "https://en.wikipedia.org/w/api.php",
             params={
                 "action": "query",
                 "generator": "search",
-                "gsrsearch": query.strip(),
+                "gsrsearch": q_clean,
                 "gsrlimit": 3,
                 "prop": "pageimages",
                 "format": "json",
@@ -372,8 +358,8 @@ def apply_theme(t: dict, mode: str) -> None:
     )
 
 
-def encode_image_compact(uploaded_file) -> tuple[str, str, int]:
-    """Adaptively resize and compress an image based on its actual dimensions and byte size."""
+def encode_image_compact(uploaded_file) -> tuple[str, str, int, tuple[int, int]]:
+    """Resize down to max 512px (to reduce vision tile tokens) and compress under TARGET_B64_CHARS."""
     raw_bytes = uploaded_file.getvalue()
     if not raw_bytes:
         raise ValueError("Uploaded file is empty.")
@@ -390,37 +376,29 @@ def encode_image_compact(uploaded_file) -> tuple[str, str, int]:
 
     width, height = img.size
     longest_side = max(width, height)
+    scale = min(1.0, MAX_VISION_DIM / longest_side)
 
-    # Small images keep their original dimensions and high quality
-    if len(raw_bytes) <= 500_000 and longest_side <= 1024:
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=88, optimize=True)
-        data = buf.getvalue()
-        b64 = base64.b64encode(data).decode("utf-8")
-        if len(b64) <= TARGET_B64_CHARS:
-            return b64, "image/jpeg", len(data)
-
-    # Larger images scale down dynamically until the base64 payload fits safely
-    scale = min(1.0, 1280 / longest_side)
     data = b""
     b64 = ""
+    final_size = (width, height)
 
-    for quality in (82, 72, 62, 52, 42):
-        new_w = max(320, int(width * scale))
-        new_h = max(320, int(height * scale))
+    for quality in (72, 62, 52, 42, 34):
+        new_w = max(256, int(width * scale))
+        new_h = max(256, int(height * scale))
         work = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
 
         buf = io.BytesIO()
         work.save(buf, format="JPEG", quality=quality, optimize=True)
         data = buf.getvalue()
         b64 = base64.b64encode(data).decode("utf-8")
+        final_size = (new_w, new_h)
 
         if len(b64) <= TARGET_B64_CHARS:
-            return b64, "image/jpeg", len(data)
+            return b64, "image/jpeg", len(data), final_size
 
         scale *= 0.80
 
-    return b64, "image/jpeg", len(data)
+    return b64, "image/jpeg", len(data), final_size
 
 
 def buy_links(query: str, label: str = "Search Online", include_pk_stores: bool = False) -> str:
@@ -518,7 +496,7 @@ st.markdown(
 if theme["key"] == "laptop":
     st.markdown(
         '<div class="nexus-card"><div class="nexus-card-title">Step 1 — Choose Device Type & Parameters</div>'
-        "Pick your device type first, then enter your field, desired specs, and location for visual recommendations with photos, limitations, and exact Pakistan + global buying spots.</div>",
+        "Pick your device type first, then enter your field, desired specs, and location for recommendations with abilities, compromising points, and exact Pakistan + global buying spots.</div>",
         unsafe_allow_html=True,
     )
     device_type = st.selectbox(
@@ -561,7 +539,7 @@ if theme["key"] == "laptop":
                 f"Learned user tags: {', '.join(profile['top_tags'])}"
             )
             try:
-                with st.spinner("Matching devices & fetching photos..."):
+                with st.spinner("Matching devices..."):
                     resp = client.chat.completions.create(
                         model=TEXT_MODEL,
                         messages=[
@@ -578,27 +556,50 @@ if theme["key"] == "laptop":
                         st.info(f"💡 **Quick Tip:** {data['quick_tip']}")
 
                     for idx, m in enumerate(data["models"]):
-                        fallback_img = get_laptop_fallback_image(m.get("name", ""), idx)
-                        img_url = (
-                            fetch_wiki_image(m.get("wiki_query", ""))
-                            or fetch_wiki_image(m.get("name", ""))
-                            or fallback_img
-                        )
+                        img_url = fetch_wiki_image(m.get("wiki_query", ""), strict_match=True)
+
                         with st.container():
-                            col_img, col_body = st.columns([1, 2])
-                            with col_img:
-                                st.image(img_url, caption=m.get("name", "Device"), use_container_width=True)
-                                st.markdown(
-                                    f'<span class="nexus-badge">{m.get("badge", "Match")}</span>',
-                                    unsafe_allow_html=True,
-                                )
+                            if img_url:
+                                col_img, col_body = st.columns([1, 2])
+                                with col_img:
+                                    st.image(img_url, caption=m.get("name", "Device"), use_container_width=True)
+                                    st.markdown(
+                                        f'<span class="nexus-badge">{m.get("badge", "Match")}</span>',
+                                        unsafe_allow_html=True,
+                                    )
+                            else:
+                                col_body = st.container()
+
                             with col_body:
+                                if not img_url:
+                                    st.markdown(
+                                        f'<span class="nexus-badge">{m.get("badge", "Match")}</span>',
+                                        unsafe_allow_html=True,
+                                    )
                                 st.markdown(f"### {m.get('name', 'Recommended Device')} — `{m.get('price_estimate', '')}`")
                                 st.caption(m.get("specs", ""))
                                 st.write(m.get("why_it_fits", ""))
+
+                                abilities = m.get("abilities", [])
                                 lims = m.get("limitations", [])
-                                if lims:
-                                    st.markdown("**⚠️ Limitations:** " + " · ".join(lims))
+                                c_ab, c_lim = st.columns(2)
+                                with c_ab:
+                                    st.markdown(
+                                        '<div class="nexus-card" style="padding:10px 14px; margin:6px 0;">'
+                                        '<div class="nexus-card-title">✅ Abilities & Strengths</div>'
+                                        + ("<br>".join(f"• {a}" for a in abilities) if abilities else "—")
+                                        + "</div>",
+                                        unsafe_allow_html=True,
+                                    )
+                                with c_lim:
+                                    st.markdown(
+                                        '<div class="nexus-card" style="padding:10px 14px; margin:6px 0;">'
+                                        '<div class="nexus-card-title">⚠️ Compromising Points / Limitations</div>'
+                                        + ("<br>".join(f"• {l}" for l in lims) if lims else "—")
+                                        + "</div>",
+                                        unsafe_allow_html=True,
+                                    )
+
                                 st.markdown(
                                     f'<div class="nexus-card" style="padding:12px 14px; margin:8px 0;">'
                                     f'<div class="nexus-card-title">📍 Where to Buy</div>'
@@ -812,15 +813,17 @@ elif theme["key"] == "osint":
             with st.spinner("Running multimodal configuration & historical analysis..."):
                 try:
                     if uploaded and mime.startswith("image/"):
-                        b64, out_mime, out_bytes = encode_image_compact(uploaded)
-                        st.caption(f"Compressed for analysis: {out_bytes / 1024:.1f} KB")
+                        b64, out_mime, out_bytes, out_dims = encode_image_compact(uploaded)
+                        st.caption(
+                            f"Optimized for Groq 8K TPM: {out_dims[0]}×{out_dims[1]} px · {out_bytes / 1024:.1f} KB"
+                        )
                         messages = [
                             {
                                 "role": "user",
                                 "content": [
                                     {
                                         "type": "text",
-                                        "text": f"{RECOGNITION_SYSTEM_PROMPT}\nContext: {context_note[:300]}",
+                                        "text": f"{RECOGNITION_SYSTEM_PROMPT}\nContext: {context_note[:250]}",
                                     },
                                     {
                                         "type": "image_url",
@@ -840,6 +843,8 @@ elif theme["key"] == "osint":
                                 resp = client.chat.completions.create(
                                     model=v_model,
                                     messages=messages,
+                                    max_tokens=900,
+                                    temperature=0.2,
                                 )
                                 break
                             except Exception as err:
@@ -853,13 +858,15 @@ elif theme["key"] == "osint":
                             if uploaded.name.lower().endswith(".pdf"):
                                 st.info("Raw PDF binary isn't decoded cleanly; add a context note for best results.")
                             else:
-                                raw_text = uploaded.getvalue().decode("utf-8", errors="ignore")[:4000]
+                                raw_text = uploaded.getvalue().decode("utf-8", errors="ignore")[:3000]
                         resp = client.chat.completions.create(
                             model=TEXT_MODEL,
                             messages=[
                                 {"role": "system", "content": RECOGNITION_SYSTEM_PROMPT},
                                 {"role": "user", "content": f"Context: {context_note}\nFile content:\n{raw_text}"},
                             ],
+                            max_tokens=900,
+                            temperature=0.2,
                         )
 
                     raw = resp.choices[0].message.content or ""
@@ -950,6 +957,8 @@ elif theme["key"] == "osint":
                                 {"role": "system", "content": RECOGNITION_SYSTEM_PROMPT},
                                 {"role": "user", "content": f"Vision rate-limited. Text-only OSINT brief for context: {context_note}"},
                             ],
+                            max_tokens=900,
+                            temperature=0.2,
                         )
                         st.markdown(fallback.choices[0].message.content or "")
                 except Exception as e:
