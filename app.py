@@ -4,7 +4,7 @@ import json
 import re
 import urllib.parse
 from groq import Groq, RateLimitError
-from PIL import Image
+from PIL import Image, ImageOps
 import requests
 import streamlit as st
 from config.prompts import (
@@ -27,8 +27,8 @@ if "user_history" not in st.session_state:
 if "ui_mode" not in st.session_state:
     st.session_state.ui_mode = "Dark"
 
-MAX_UPLOAD_MB = 8
-MAX_B64_CHARS = 1_200_000
+MAX_UPLOAD_MB = 15
+TARGET_B64_CHARS = 900_000
 
 MODULES = {
     "💻 Laptop Lab": {
@@ -373,26 +373,52 @@ def apply_theme(t: dict, mode: str) -> None:
 
 
 def encode_image_compact(uploaded_file) -> tuple[str, str, int]:
-    uploaded_file.seek(0)
+    """Adaptively resize and compress an image based on its actual dimensions and byte size."""
     raw_bytes = uploaded_file.getvalue()
+    if not raw_bytes:
+        raise ValueError("Uploaded file is empty.")
     if len(raw_bytes) > MAX_UPLOAD_MB * 1024 * 1024:
         raise ValueError(f"File exceeds {MAX_UPLOAD_MB} MB limit.")
 
-    img = Image.open(io.BytesIO(raw_bytes))
-    if img.mode in ("RGBA", "P", "LA"):
-        img = img.convert("RGB")
+    try:
+        img = Image.open(io.BytesIO(raw_bytes))
+        img = ImageOps.exif_transpose(img)
+        if img.mode != "RGB":
+            img = img.convert("RGB")
+    except Exception as e:
+        raise ValueError(f"Could not read image file: {e}")
 
+    width, height = img.size
+    longest_side = max(width, height)
+
+    # Small images keep their original dimensions and high quality
+    if len(raw_bytes) <= 500_000 and longest_side <= 1024:
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=88, optimize=True)
+        data = buf.getvalue()
+        b64 = base64.b64encode(data).decode("utf-8")
+        if len(b64) <= TARGET_B64_CHARS:
+            return b64, "image/jpeg", len(data)
+
+    # Larger images scale down dynamically until the base64 payload fits safely
+    scale = min(1.0, 1280 / longest_side)
     data = b""
     b64 = ""
-    for max_side, quality in [(1024, 75), (768, 65), (512, 55)]:
-        work = img.copy()
-        work.thumbnail((max_side, max_side))
+
+    for quality in (82, 72, 62, 52, 42):
+        new_w = max(320, int(width * scale))
+        new_h = max(320, int(height * scale))
+        work = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+
         buf = io.BytesIO()
         work.save(buf, format="JPEG", quality=quality, optimize=True)
         data = buf.getvalue()
         b64 = base64.b64encode(data).decode("utf-8")
-        if len(b64) <= MAX_B64_CHARS:
-            break
+
+        if len(b64) <= TARGET_B64_CHARS:
+            return b64, "image/jpeg", len(data)
+
+        scale *= 0.80
 
     return b64, "image/jpeg", len(data)
 
@@ -761,7 +787,7 @@ elif theme["key"] == "osint":
     if uploaded and uploaded.type.startswith("image/"):
         col_img, col_info = st.columns([1.1, 1])
         with col_img:
-            st.image(uploaded, caption=f"Uploaded Target: {uploaded.name}", use_container_width=True)
+            st.image(uploaded.getvalue(), caption=f"Uploaded Target: {uploaded.name}", width="content")
         with col_info:
             st.markdown(
                 '<div class="nexus-card"><div class="nexus-card-title">Analysis Scope</div>'
