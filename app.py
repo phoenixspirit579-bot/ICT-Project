@@ -421,8 +421,8 @@ def get_client() -> Groq:
     return Groq(api_key=api_key)
 
 
-TEXT_MODEL = st.secrets.get("GROQ_TEXT_MODEL", "llama-3.3-70b-versatile")
-VISION_MODEL = st.secrets.get("GROQ_VISION_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct")
+TEXT_MODEL = st.secrets.get("GROQ_TEXT_MODEL", "openai/gpt-oss-120b")
+VISION_MODEL = st.secrets.get("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
 
 history = st.session_state.user_history
 profile = infer_user_profile(history)
@@ -805,8 +805,7 @@ elif theme["key"] == "osint":
                         ]
                         vision_candidates = [
                             VISION_MODEL,
-                            "meta-llama/llama-4-maverick-17b-128e-instruct",
-                            "llama-3.2-11b-vision-preview",
+                            "qwen/qwen3.8-27b",
                         ]
                         resp = None
                         last_err = None
@@ -817,7 +816,7 @@ elif theme["key"] == "osint":
                                     messages=messages,
                                 )
                                 break
-                            except RateLimitError as err:
+                            except Exception as err:
                                 last_err = err
                                 continue
                         if resp is None:
@@ -927,6 +926,8 @@ elif theme["key"] == "osint":
                             ],
                         )
                         st.markdown(fallback.choices[0].message.content or "")
+                except Exception as e:
+                    st.error(f"OSINT vision error: {str(e)[:200]}")
 
 # ------------------------------------------------------------------
 # MODULE 4: HISTORY & ML
